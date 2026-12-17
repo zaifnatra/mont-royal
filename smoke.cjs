@@ -1,0 +1,57 @@
+// Run with Node and playwright-core available, using installed Chrome.
+const { chromium } = require('playwright-core')
+const assert = require('node:assert/strict')
+const { pathToFileURL } = require('node:url')
+const { join } = require('node:path')
+
+async function test() {
+  const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+  try {
+    const page = await browser.newPage({ viewport: { width: 760, height: 520 }, reducedMotion: 'reduce' })
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+    await page.goto(pathToFileURL(join(__dirname, 'index.html')).href)
+    await page.click('#start')
+    await page.waitForSelector('.marker:visible')
+    const heading = () => page.textContent('#compass')
+    const before = await heading()
+    await page.keyboard.down('d')
+    await page.waitForFunction((old) => document.getElementById('compass').textContent !== old, before)
+    await page.keyboard.up('d')
+    await page.click('#places')
+    const site = await page.textContent('h2')
+    await page.click('#next')
+    assert.notEqual(await page.textContent('h2'), site)
+    await page.click('#lang')
+    assert.equal(await page.getAttribute('html', 'lang'), 'fr')
+    await page.click('#close')
+    await page.click('#dusk')
+    await page.click('#play')
+    const station = await page.textContent('#tune')
+    await page.click('#skip')
+    assert.notEqual(await page.textContent('#tune'), station)
+    await page.click('#play')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.click('#sit')
+    await page.click('#view')
+    await page.click('#summit')
+    assert.equal(await page.textContent('h2'), 'Croix du mont Royal')
+    await page.click('#photo')
+    await page.waitForSelector('dialog[open]')
+    const download = page.waitForEvent('download')
+    await page.click('#save')
+    assert.equal(await (await download).failure(), null)
+    await page.click('#back')
+    assert.deepEqual(errors, [])
+    console.log('Walk, landmarks, French, night, radio, mobile and postcard passed.')
+  } finally {
+    await browser.close()
+  }
+}
+test().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

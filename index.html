@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#182238" />
+    <title>Montréal · Mont Royal</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="three.min.js"></script>
+  </head>
+  <body>
+    <div id="veil"></div>
+    <header>
+      <button id="summit" class="brand" disabled>
+        <svg viewBox="0 0 54 44" aria-hidden="true">
+          <path d="M2 39 16 21l5 5 10-14 21 27M11 39l10-13M27 32l9-12M31 12V1m-5 5h10" />
+        </svg>
+        MONT ROYAL
+      </button>
+      <nav>
+        <button id="lang">FR</button>
+        <button id="dusk" data-icon="moon" aria-label="Night"></button>
+        <button id="sound" data-icon="mute" aria-label="Sound"></button>
+        <button id="full" data-icon="expand" aria-label="Full screen"></button>
+      </nav>
+    </header>
+    <div id="intro">
+      <div class="eyebrow">Québec, Canada</div>
+      <h1>Montréal</h1>
+      <div class="row">
+        <button id="start" class="primary">
+          <span data-fr="En balade">Start walk</span><i data-icon="arrow"></i>
+        </button>
+        <div class="stat"><i data-icon="height"></i>263 m</div>
+        <div class="stat"><i data-icon="wind"></i>18 km/h</div>
+      </div>
+    </div>
+    <main hidden>
+      <div id="compass"></div>
+      <div id="markers"></div>
+      <aside id="info" hidden>
+        <button id="close" data-icon="close" aria-label="Close"></button>
+        <div class="eyebrow" id="counter"></div>
+        <h2></h2>
+        <p></p>
+        <div class="row">
+          <button id="prev" data-icon="left" aria-label="Previous"></button>
+          <button id="next" data-icon="right" aria-label="Next"></button>
+        </div>
+      </aside>
+      <div id="tip" data-fr="Glisser pour regarder · Pincer pour zoomer">
+        Drag to look · Scroll or pinch to zoom
+      </div>
+      <footer>
+        <div id="radio" class="glass">
+          <button id="play" data-icon="play" aria-label="Radio"></button>
+          <div>
+            <small>RADIO 514</small>
+            <div id="tune"></div>
+          </div>
+          <button id="skip" data-icon="skip" aria-label="Next station"></button>
+        </div>
+        <div class="row glass" id="walk">
+          <button id="left" data-icon="left" aria-label="Walk left"></button>
+          <span data-fr="Marcher">Walk</span>
+          <button id="right" data-icon="right" aria-label="Walk right"></button>
+        </div>
+        <div class="row" id="actions">
+          <button id="view" data-icon="eye" aria-label="First person"></button>
+          <button id="places" data-icon="pin" aria-label="Landmarks"></button>
+          <button id="sit" data-icon="sit" aria-label="Sit"></button>
+          <button id="photo" data-icon="camera" aria-label="Postcard"></button>
+        </div>
+      </footer>
+    </main>
+    <dialog id="postcard">
+      <img alt="Montréal" />
+      <div class="row">
+        <button id="back" data-icon="close" aria-label="Close"></button>
+        <button id="share" data-icon="share" aria-label="Share"></button>
+        <a class="primary" id="save" download="Mont-Royal.jpg"
+          ><span data-fr="Enregistrer">Save</span><i data-icon="save"></i
+        ></a>
+      </div>
+    </dialog>
+    <div id="error" role="alert" hidden>
+      3D requires WebGL. Enable hardware acceleration in your browser and reload.
+    </div>
+    <noscript>Enable JavaScript to walk above Montréal.</noscript>
+    <script>
+      if (!document.createElement('canvas').getContext('webgl2'))
+        document.getElementById('error').hidden = false
+    </script>
+    <script src="skyline.js"></script>
+    <script src="walk.js"></script>
+    <script src="radio.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
