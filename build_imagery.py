@@ -65,10 +65,14 @@ def trees():
                 continue
             x = round((float(row["Longitude"]) + 73.5879016) * 78148)
             z = round((45.5088387 - float(row["Latitude"])) * 111145)
-            if math.hypot(x, z) > 4800 or (x, z) in seen:
+            if math.hypot(x, z) > 7950 or (x, z) in seen:
                 continue
             seen.add((x, z))
-            h = lidar.height[3300 + z // 2, 3300 + x // 2]
+            h = (
+                lidar.height[3300 + z // 2, 3300 + x // 2]
+                if max(abs(x), abs(z)) < 6600
+                else 0
+            )
             if not 4 < h < 29:
                 h = 5 + math.sqrt(max(0, min(100, float(row["DHP"] or 15)))) * 1.17
             yield x, z, round(h)
@@ -96,6 +100,24 @@ def canopy(img):
         & (x * x + z * z > 18**2)
     )
     return np.column_stack([x[keep], z[keep], np.rint(h[keep])])
+
+
+def outer_canopy(region):
+    # Where the fine imagery ends, identify tall green pixels on the coarser sheet.
+    rgb = np.asarray(region)
+    row, col = np.random.default_rng(514).integers(1, 4095, (2, 2550000))
+    x, z = np.round((np.array([col, row]) + 0.5 - 2048) * 3.2).astype(int)
+    r, g, b = rgb[row, col].T.astype(np.int16)
+    h = lidar.height[3300 + z // 2, 3300 + x // 2]
+    keep = (
+        (np.maximum(abs(x), abs(z)) >= 3379)
+        & (x * x + z * z < 7950**2)
+        & (g > r + 4)
+        & (g > b + 3)
+        & (h > 5)
+        & (h < 28)
+    )
+    return np.unique(np.column_stack([x[keep], z[keep], np.rint(h[keep])]), axis=0)
 
 
 def facades():
@@ -149,6 +171,9 @@ with open("imagery.js", "w") as out:
     print("close:'" + jpeg(aerial(0.5, 3072, 2, 600, -330)) + "',", file=out)
     records = np.array(list(trees()), dtype="<i2")
     print(len(records), "public tree locations")
-    records = np.vstack([records, canopy(city)]).astype("<i2")
+    records = np.vstack([records, canopy(city), outer_canopy(region)]).astype("<i2")
+    x, z = records[:, :2].T.astype(float)
+    sector = np.floor(np.arctan2(x, -z) * 36 / np.pi)
+    records = records[np.lexsort((np.hypot(x, z), sector))]
     print(len(records), "total crowns")
     print("trees:'" + base64.b64encode(records).decode() + "'}", file=out)

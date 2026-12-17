@@ -20,6 +20,7 @@ async function test() {
       [
         facade.uniforms.facades,
         ...['nw', 'ne', 'sw', 'se', 'region'].map((key) => surface.uniforms[key]),
+        surface.uniforms.land,
         surface.uniforms.detailMap,
         surface.uniforms.shadeMap,
       ].every(({ value }) => value.image?.naturalWidth > 0),
@@ -80,7 +81,20 @@ async function test() {
     await page.evaluate(() => (location.hash = encodeURIComponent('Le Plateau')))
     await page.waitForFunction(() => document.querySelector('h2').textContent === 'Le Plateau')
     assert.equal(await page.evaluate(() => selected.lift), 0)
+    await page.focus('#altitude')
+    await page.keyboard.press('End')
+    await page.waitForFunction(() => !selected && camera.position.y > 790)
+    const tilt = await page.evaluate(() => camera.rotation.x)
+    await page.dispatchEvent('canvas', 'wheel', { deltaY: -900 })
+    await page.waitForFunction(() => zoom === 10)
+    assert.equal(await page.evaluate(() => camera.rotation.x), tilt)
+    await page.mouse.move(180, 360)
+    await page.mouse.down()
+    await page.mouse.move(300, 360)
+    await page.mouse.up()
+    assert.ok(await page.evaluate(() => camera.position.y > 790))
     await page.click('#sit')
+    await page.waitForFunction(() => camera.position.y < 3)
     await page.click('#view')
     await page.click('#summit')
     assert.equal(await page.textContent('h2'), 'Croix du mont Royal')

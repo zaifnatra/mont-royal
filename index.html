@@ -10,7 +10,7 @@
   </head>
   <body>
     <div id="credit">
-      <a href="SOURCES.md" target="_blank" rel="noopener">© Québec · Montréal · NRCan</a> /
+      <a href="SOURCES.md" target="_blank" rel="noopener">© Québec · Montréal · NRCan · ESA WorldCover</a> /
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
         >© OpenStreetMap contributors</a
       >
@@ -43,6 +43,11 @@
     </div>
     <main hidden>
       <div id="compass"></div>
+      <label id="flight" class="glass row">
+        <span data-fr="Vol">Fly</span>
+        <input id="altitude" type="range" min="0" max="800" value="0" step="5" />
+        <output id="level" for="altitude">+0 m</output>
+      </label>
       <div id="markers"></div>
       <aside id="info" hidden>
         <button id="close" data-icon="close" aria-label="Close"></button>

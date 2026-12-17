@@ -308,6 +308,41 @@ footer {
   letter-spacing: 0.15em;
   font-size: 12px;
 }
+#flight {
+  position: absolute;
+  top: max(86px, calc(env(safe-area-inset-top) + 60px));
+  left: var(--space);
+  padding: 0 14px;
+  gap: 8px;
+  font-size: 13px;
+  z-index: 2;
+}
+#altitude {
+  width: clamp(85px, 10vw, 150px);
+  height: 36px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: #ff623a;
+}
+#level {
+  min-width: 48px;
+  text-align: right;
+}
+@media (max-width: 786px) {
+  #flight {
+    top: max(68px, calc(env(safe-area-inset-top) + 54px));
+  }
+  main #compass {
+    left: auto;
+    right: var(--space);
+    transform: none;
+  }
+}
+@media (max-height: 530px) {
+  #flight {
+    top: 58px;
+  }
+}
 #compass:after {
   content: '';
   display: block;

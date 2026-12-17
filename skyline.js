@@ -3,7 +3,7 @@ const T = THREE,
   tau = 2 * pi,
   rad = pi / 180
 const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(45, 1, 0.19, 18000)
+  camera = new T.PerspectiveCamera(45, 1, 0.19, 46000)
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
 document.body.prepend(renderer.domElement)
 let seed = 514
@@ -33,7 +33,7 @@ function loadMap(bytes, type) {
   return tex
 }
 const sky = new T.Mesh(
-  new T.SphereGeometry(12500, 64, 32),
+  new T.SphereGeometry(41000, 64, 32),
   shader(
     `
  varying vec3 v;
@@ -179,12 +179,12 @@ function addHorizon() {
     const g = new T.BufferGeometry(),
       pts = [],
       indices = []
-    const radius = 11600 + 150 * band
+    const radius = 35000 + 400 * band
     for (let j = 0; j <= 4096; j++) {
       const a = (j * tau) / 4096,
         k = j * 2
       const slope = ridge[band * 4096 + (j % 4096)] / 12000
-      for (const h of [slope * radius, -640]) pts.push(Math.sin(a) * radius, h, -Math.cos(a) * radius)
+      for (const h of [slope * radius, -2500]) pts.push(Math.sin(a) * radius, h, -Math.cos(a) * radius)
       if (j) indices.push(k - 2, k - 1, k, k - 1, k, k + 1)
     }
     g.setAttribute('position', new T.Float32BufferAttribute(pts, 3))
@@ -201,7 +201,7 @@ function addHorizon() {
     vec3 day=mix(vec3(.798,.604,.547),vec3(.90,.66,.58),layer);
     vec3 night=mix(vec3(.097,.10,.19),vec3(.15,.14,.25),layer);
     vec3 haze=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
-    gl_FragColor=vec4(mix(haze,mix(day,night,n),smoothstep(-340.,-80.,height)),1.);
+    gl_FragColor=vec4(mix(haze,mix(day,night,n),smoothstep(-980.,-240.,height)),1.);
    }`,
     )
     mat.uniforms.layer = { value: band / 3 }
@@ -210,11 +210,16 @@ function addHorizon() {
   }
 }
 addHorizon()
-const grid = Array.from({ length: 481 }, (_, i) => Math.round((i - 240) * (5 + 29 * ((i - 240) / 240) ** 2)))
+const grid = Array.from({ length: 673 }, (_, i) => {
+  const v = i - 336
+  return Math.abs(v) <= 240
+    ? Math.round(v * (5 + 29 * (v / 240) ** 2))
+    : Math.sign(v) * (8160 + 165 * (Math.abs(v) - 240))
+})
 const heights = unpack(atlas.terrain)
 function axisIndex(v) {
   let lo = 0,
-    hi = 480
+    hi = grid.length - 1
   while (hi - lo > 1) {
     const m = (lo + hi) >> 1
     if (grid[m] > v) hi = m
@@ -225,17 +230,17 @@ function axisIndex(v) {
 function ground(x, z) {
   const a = axisIndex(x),
     b = axisIndex(z),
-    i = Math.floor(b) * 481 + Math.floor(a)
+    i = Math.floor(b) * grid.length + Math.floor(a)
   const row = (j) => T.MathUtils.lerp(heights[j], heights[j + 1], a % 1)
-  return T.MathUtils.lerp(row(i), row(i + 481), b % 1) / 10 - deckElevation
+  return T.MathUtils.lerp(row(i), row(i + grid.length), b % 1) / 10 - deckElevation
 }
-const terrain = new T.PlaneGeometry(1, 1, 480, 480)
+const terrain = new T.PlaneGeometry(1, 1, grid.length - 1, grid.length - 1)
 for (let i = 0; i < heights.length; i++)
   terrain.attributes.position.setXYZ(
     i,
-    grid[i % 481],
+    grid[i % grid.length],
     heights[i] / 10 - deckElevation,
-    grid[Math.floor(i / 481)],
+    grid[Math.floor(i / grid.length)],
   )
 terrain.computeVertexNormals()
 // Summit footways relative to the cross, traced from the same OSM extract.
@@ -349,14 +354,16 @@ const surface = shader(
 `,
   `
  ${aerial}
- uniform sampler2D streets,paths;
+ uniform sampler2D streets,paths,land;
  varying vec3 p;
  varying float light;
  void main(){
  vec3 map=texture2D(streets,.5+p.xz/16384.).rgb;
  float dist=length(p.xz);
  float grain=texture2D(noiseMap,p.xz*.004).r;
- float water=max((1.-smoothstep(-234.1,-233.3,p.y))*smoothstep(2150.,2400.,dist),step(1.82,map.g+map.b));
+ vec3 cover=texture2D(land,.5+p.xz/49152.).rgb;
+ float regional=smoothstep(6700.,8040.,dist);
+ float water=max(smoothstep(.25,.72,cover.b),step(1.82,map.g+map.b)*(1.-regional));
  float road=map.b;
  vec3 rock=mix(vec3(.26,.23,.24),vec3(.56,.52,.49),map.r);
  rock=mix(rock,vec3(.133,.155,.097),map.g);
@@ -375,16 +382,43 @@ const surface = shader(
  rock=mix(lawn,rock,smoothstep(40.,64.,dist));
  float shimmer=texture2D(noiseMap,p.xz*vec2(.001,.008)+t*.001).r;
  vec3 river=mix(vec3(.38,.47,.61),vec3(1.,.85,.69),shimmer*.67);
+ float lots=texture2D(noiseMap,p.xz*.00029).r;
+ vec3 suburbs=mix(vec3(.34,.32,.23),vec3(.16,.19,.11),cover.g);
+ suburbs=mix(suburbs,vec3(.53,.45,.39),smoothstep(.03,.4,cover.r));
+ rock=mix(rock,suburbs*(.36+.55*grain+.5*lots),regional);
  vec3 day=mix(rock,river,water);
  vec3 lit=vec3(1.,.53,.24)*road*(.12+.18*grain);
+ lit=mix(lit,vec3(1.,.64,.26)*cover.r*(.45+1.7*pow(lots,4.)),regional);
  vec3 dark=mix(rock*vec3(.13,.18,.31)+lit,vec3(.037,.094,.19)*(.5+shimmer),water);
- gl_FragColor=vec4(mix(mix(day,dark,n),mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n),mix(1.-exp(-dist*.00016),1.,smoothstep(5800.,8130.,dist))),1.);
+ gl_FragColor=vec4(mix(mix(day,dark,n),mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n),mix(1.-exp(-dist*.000089),1.,smoothstep(17200.,23800.,dist))),1.);
  }`,
 )
+surface.uniforms.land = { value: loadMap(atlas.region, 'png') }
+surface.uniforms.land.value.flipY = false
 surface.uniforms.paths = { value: summitPaths() }
 surface.uniforms.streets = { value: loadMap(atlas.surface, 'png') }
 surface.uniforms.streets.value.flipY = false
-scene.add(new T.Mesh(terrain, surface))
+// Share vertices and normals across patches. A telephoto shot only needs a few of them.
+const patchSize = 48
+for (let row = 0; row < grid.length - 1; row += patchSize) {
+  for (let col = 0; col < grid.length - 1; col += patchSize) {
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', terrain.attributes.position)
+    g.setAttribute('normal', terrain.attributes.normal)
+    const indices = new Uint32Array(patchSize * patchSize * 6)
+    const bounds = new T.Box3()
+    for (let j = 0; j < patchSize; j++) {
+      const start = ((row + j) * (grid.length - 1) + col) * 6
+      indices.set(terrain.index.array.subarray(start, start + patchSize * 6), j * patchSize * 6)
+    }
+    for (let j = row; j <= row + patchSize; j++)
+      for (let i = col; i <= col + patchSize; i++)
+        bounds.expandByPoint(vector.fromBufferAttribute(terrain.attributes.position, j * grid.length + i))
+    g.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
+    g.setIndex(new T.BufferAttribute(indices, 1))
+    scene.add(new T.Mesh(g, surface))
+  }
+}
 
 function streetLights() {
   const coords = unpack(atlas.lamps)
@@ -574,7 +608,7 @@ const facade = shader(
   dark+=glass*step(.96,q.y)*band*mix(vec3(.08,.25,.55),vec3(.86,.43,.19),style);
   vec3 col=mix(day*ao,dark,n);
   vec3 fog=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
-  gl_FragColor=vec4(mix(col,fog,mix(1.-exp(-dist*.000156),1.,smoothstep(4900.,7900.,dist))),1.);
+  gl_FragColor=vec4(mix(col,fog,mix(1.-exp(-dist*.000089),1.,smoothstep(17200.,23800.,dist))),1.);
  }`,
 )
 facade.side = T.DoubleSide
@@ -598,9 +632,25 @@ shadeMap.minFilter = T.LinearFilter
 surface.uniforms.shadeMap = facade.uniforms.shadeMap = { value: shadeMap }
 const streetTrees = unpack(imagery.trees)
 function buildCity() {
-  const sectors = Array.from({ length: 48 * 6 }, () => ({ xyz: [], detail: [], colors: [], idx: [] }))
+  let sector = -1,
+    batch
+  function finish(b) {
+    if (!b?.idx.length) return
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(b.xyz, 3))
+    g.setAttribute('detail', new T.Float32BufferAttribute(b.detail, 4))
+    g.setAttribute('tint', new T.Uint8BufferAttribute(b.colors, 3, true))
+    g.setIndex(b.idx)
+    scene.add(new T.Mesh(g, facade))
+  }
   const records = unpack(atlas.walls)
   for (let i = 0; i < records.length; ) {
+    const next = records[i++]
+    if (next !== sector) {
+      finish(batch)
+      batch = { xyz: [], detail: [], colors: [], idx: [] }
+      sector = next
+    }
     const count = records[i++],
       h = records[i++],
       base = records[i++],
@@ -618,8 +668,6 @@ function buildCity() {
     const y = ground(x, z),
       top = y + h,
       bottom = y + (base || -7)
-    const range = Math.min(5, Math.floor(Math.hypot(x, z) / 1000))
-    const batch = sectors[48 * range + (Math.floor((Math.atan2(x, -z) / tau + 1) * 48) % 48)]
     const high = h > 48 && !(Math.abs(x + 2111) < 14 && Math.abs(z - 679) < 16)
     const color = pick(
       high
@@ -669,17 +717,63 @@ function buildCity() {
       part(cube, x, top + 2.35, z, w + 0.3, 0.3, w * 0.84 + 0.3, 0x878587, 0, -0.59)
     }
   }
-  for (const b of sectors) {
-    if (!b.idx.length) continue
-    const g = new T.BufferGeometry()
-    g.setAttribute('position', new T.Float32BufferAttribute(b.xyz, 3))
-    g.setAttribute('detail', new T.Float32BufferAttribute(b.detail, 4))
-    g.setAttribute('tint', new T.Uint8BufferAttribute(b.colors, 3, true))
-    g.setIndex(b.idx)
-    scene.add(new T.Mesh(g, facade))
-  }
+  finish(batch)
 }
 buildCity()
+// Beyond the detailed mesh, keep the actual footprint orientation and roof height.
+// Sort order is by bearing, so only the visible sectors need to be drawn.
+const distantWalls = shader(
+  `
+  varying vec3 p;
+  varying float exposure,seed;
+  void main(){
+    p=(instanceMatrix*vec4(position,1.)).xyz;
+    vec3 norm=normalize(mat3(instanceMatrix)*normal);
+    exposure=dot(norm,normalize(vec3(1.,.64,-.34)));
+    seed=fract(dot(instanceMatrix[3].xz,vec2(.437,.091)));
+    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  }`,
+  `
+  varying vec3 p;
+  varying float exposure,seed;
+  void main(){
+    float dist=length(p.xz);
+    vec3 day=mix(vec3(.36,.31,.29),vec3(.61,.56,.49),seed)*(.74+.36*exposure);
+    vec3 night=day*vec3(.12,.15,.28);
+    float lit=texture2D(noiseMap,vec2(p.x+p.z,p.y)/720.).r;
+    night+=vec3(.94,.62,.26)*smoothstep(.79,.96,lit)*step(.54,seed);
+    vec3 haze=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
+    gl_FragColor=vec4(mix(mix(day,night,n),haze,1.-exp(-dist*.000089)),1.);
+  }`,
+)
+// Spatial batches keep long strips running away from the camera out of the frustum.
+function patches(data, stride, size) {
+  const groups = new Map()
+  for (let i = 0; i < data.length; i += stride) {
+    const key = Math.floor(data[i] / size) * 256 + Math.floor(data[i + 1] / size)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(i)
+  }
+  return groups.values()
+}
+function suburbs() {
+  const blocks = unpack(atlas.outer)
+  for (const patch of patches(blocks, 6, 1450)) {
+    const mesh = new T.InstancedMesh(cube, distantWalls, patch.length)
+    for (let j = 0; j < mesh.count; j++) {
+      const i = patch[j],
+        x = blocks[i],
+        z = blocks[i + 1],
+        h = blocks[i + 4]
+      matrix.makeRotationY(-blocks[i + 5] / 1000)
+      matrix.scale(scale.set(blocks[i + 2], h + 4, blocks[i + 3]))
+      matrix.setPosition(x, ground(x, z) + (h - 4) / 2, z)
+      mesh.setMatrixAt(j, matrix)
+    }
+    scene.add(mesh)
+  }
+}
+suburbs()
 // Model the landmarks that cannot be represented by flat extrusions.
 const sites = []
 function site(name, x, y, z, description, fr, lift = 0) {
@@ -844,6 +938,93 @@ for (let j = 0; j < 29; j++) {
     bar(bridge(j, 9), bridge(j, top(j)), 3, 0x509998, 3)
     bar(bridge(j, 9), bridge(j + 1, top(j + 1)), 3, 0x579991, 3)
   }
+}
+// River crossings: simplified OSM centre lines and estimated deck levels in metres ASL.
+function crossing(points, width, truss = false) {
+  for (let i = 1; i < points.length; i++) {
+    const [x, y, z] = points[i - 1],
+      [u, v, w] = points[i]
+    const n = Math.ceil(Math.hypot(u - x, w - z) / (truss ? 95 : 115))
+    const point = (k, h = 0) => [
+      x + ((u - x) * k) / n,
+      y + ((v - y) * k) / n - deckElevation + h,
+      z + ((w - z) * k) / n,
+    ]
+    for (let j = 0; j < n; j++) {
+      const a = point(j),
+        b = point(j + 1)
+      part(
+        cube,
+        (a[0] + b[0]) / 2,
+        (a[1] + b[1]) / 2,
+        (a[2] + b[2]) / 2,
+        width,
+        5,
+        Math.hypot(u - x, w - z) / n + 1,
+        0x68676a,
+        0,
+        Math.atan2(u - x, w - z),
+      )
+      bar(point(j, 3), point(j + 1, 3), 1.25, 0xffbd75, 3)
+      if (x !== 6414 || j !== 1) bar(a, [a[0], -240, a[2]], 7, 0x898380)
+      if (truss) {
+        bar(point(j, 16), point(j + 1, 16), 2.4, 0x484444)
+        for (let k = 0; k < 6; k++)
+          bar(point(j + k / 6, k % 2 ? 16 : 3), point(j + (k + 1) / 6, k % 2 ? 3 : 16), 1.8, 0x554b48)
+      }
+    }
+  }
+}
+crossing(
+  [
+    [4034, 67, -1327],
+    [4268, 59, -1329],
+    [4945, 41, -1411],
+    [5331, 31, -1457],
+  ],
+  22,
+)
+crossing(
+  [
+    [3425, 24, 683],
+    [3850, 37, 383],
+    [4302, 25, 63],
+  ],
+  24,
+)
+crossing(
+  [
+    [3700, 26, 2334],
+    [4809, 32, 1809],
+    [5576, 23, 1420],
+  ],
+  27,
+  true,
+)
+crossing(
+  [
+    [4046, 23, 4282],
+    [4710, 40, 4306],
+    [5800, 55, 4424],
+    [6414, 55, 4498],
+    [6654, 55, 4531],
+    [7491, 20, 4670],
+  ],
+  57,
+)
+for (const side of [-1, 1]) {
+  const peak = [6414, -76, 4498 + side * 13]
+  bar([6414, -236, 4498 + side * 30], peak, 8, 0xbdbcb2)
+  for (let j = 1; j <= 14; j++)
+    for (const d of [-1, 1]) {
+      const offset = d * (32 + 13 * j)
+      bar(
+        [6414, -76 - 2.5 * j, peak[2]],
+        [6414 + offset, -187, 4498 + side * 24 + offset * 0.13],
+        1.3,
+        0xd6d4cb,
+      )
+    }
 }
 for (let j = 0; j < 42; j++) {
   const pt = (k) => [
@@ -1470,17 +1651,17 @@ const foliage = shader(
   vec3 day=c*(.28+.59*a+sunlight*.63)*canopy+sunlight*vec3(.124,.057,.018);
   day+=vec3(.025,.035,.061);
   vec3 dark=day*vec3(.11,.16,.28);
-  gl_FragColor=vec4(mix(mix(day,dark,n),mix(vec3(.96,.68,.55),vec3(.17,.16,.26),n),1.-exp(-length(p.xz)*.00024)),1.);
+  gl_FragColor=vec4(mix(mix(day,dark,n),mix(vec3(.96,.68,.55),vec3(.17,.16,.26),n),1.-exp(-length(p.xz)*.000151)),1.);
  }`,
 )
 foliage.side = T.DoubleSide
-function trees() {
-  const geo = new T.PlaneGeometry(1, 1),
-    count = streetTrees.length / 3
+function trees(patch) {
+  const count = patch.length
+  const geo = new T.PlaneGeometry(1, 1)
   const crowns = new T.InstancedMesh(geo, foliage, count)
   const shades = new T.InstancedBufferAttribute(new Float32Array(count * 3), 3)
   for (let i = 0; i < count; i++) {
-    const j = i * 3,
+    const j = patch[i],
       x = streetTrees[j],
       z = streetTrees[j + 1]
     const y = ground(x, z)
@@ -1497,7 +1678,7 @@ function trees() {
   geo.setAttribute('treeColor', shades)
   scene.add(crowns)
 }
-trees()
+for (const patch of patches(streetTrees, 3, 650)) trees(patch)
 flush()
 // Place Ville Marie's four moving beams and summer fireworks over the bridge.
 const beams = new T.Group()

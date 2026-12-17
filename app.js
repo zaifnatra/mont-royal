@@ -84,6 +84,7 @@ $('full').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 document.onfullscreenchange = () => icon('full', document.fullscreenElement ? 'shrink' : 'expand')
 const names = {
+  altitude: ['Fly above the deck (metres)', 'Vol au-dessus de la passerelle (mètres)'],
   down: ['Look down (L)', 'Regarder en bas (L)'],
   view: ['First person (V)', 'Vue subjective (V)'],
   summit: ['Mount Royal cross', 'Croix du mont Royal'],
@@ -149,7 +150,25 @@ $('down').onclick = () => {
   lookingDown = next
   $('down').setAttribute('aria-pressed', String(next))
 }
+const altitude = $('altitude')
+let requestedHeight = 0
+function setAltitude(m) {
+  requestedHeight = m
+  altitude.value = m
+  $('level').textContent = '+' + altitude.value + ' m'
+}
+altitude.oninput = () => {
+  const prev = requestedHeight
+  if (selected?.point) releaseTarget()
+  closeInfo()
+  lookingDown = false
+  $('down').setAttribute('aria-pressed', 'false')
+  setAltitude(+altitude.value)
+  // Keep the view near the same city block while climbing.
+  dragY = clamp(dragY + Math.atan(prev / 2600) - Math.atan(+altitude.value / 2600), -1.44, 1.4)
+}
 function resetLook() {
+  setAltitude(0)
   lookingDown = false
   $('down').setAttribute('aria-pressed', 'false')
   dragX = 0
@@ -203,6 +222,7 @@ function describe() {
 function focusOn(s) {
   resetLook()
   selected = s
+  setAltitude(s.lift || 0)
   describe()
   clearTimeout(tipTimer)
   $('tip').style.opacity = 0
@@ -306,7 +326,7 @@ for (const [id, d] of [
 addEventListener('blur', () => walk(0))
 const keys = { ArrowLeft: -1, ArrowRight: 1, a: -1, d: 1 }
 addEventListener('keydown', (e) => {
-  if (e.target === destinations) return
+  if (e.target === destinations || (e.target === altitude && e.key.startsWith('Arrow'))) return
   if (e.metaKey || e.ctrlKey || e.altKey || $('postcard').open) return
   let k = e.key.length === 1 ? e.key.toLowerCase() : e.key
   if (!active) {
@@ -336,6 +356,10 @@ canvas.onpointerdown = (e) => {
   pointers.set(e.pointerId, e)
 }
 canvas.onlostpointercapture = (e) => pointers.delete(e.pointerId)
+function releaseTarget() {
+  dragY = pitch = camera.rotation.x + 0.109
+  dragX = look = -camera.rotation.y - angle
+}
 canvas.onpointermove = (e) => {
   let old = pointers.get(e.pointerId)
   if (!old) return
@@ -346,15 +370,10 @@ canvas.onpointermove = (e) => {
     mag = clamp((mag * span()) / distance, 0.72, 10)
     return
   }
-  if (selected?.point) {
-    dragY = camera.rotation.x + 0.109 / zoom
-    dragX = -camera.rotation.y - angle
-    pitch = dragY
-    look = dragX
-  }
+  if (selected?.point) releaseTarget()
   closeInfo()
   dragX -= ((e.x - old.x) * 1.68) / innerHeight / mag
-  dragY = clamp(dragY + ((e.y - old.y) * 1.5) / innerHeight / mag, -1.16, 1.4)
+  dragY = clamp(dragY + ((e.y - old.y) * 1.5) / innerHeight / mag, -1.44, 1.4)
 }
 canvas.onwheel = (e) => {
   if (active) {
@@ -383,7 +402,7 @@ $('photo').onclick = async () => {
   ctx.font = Math.max(11, size * 0.22) + 'px Sans'
   ctx.textAlign = 'right'
   ctx.fillText(
-    '© Gouvernement du Québec · Ville de Montréal (CC BY 4.0) · NRCan · © OpenStreetMap contributors',
+    '© Gouvernement du Québec · Ville de Montréal (CC BY 4.0) · NRCan · ESA WorldCover · © OpenStreetMap contributors',
     card.width - 12,
     card.height - 12,
     card.width - 24,
@@ -421,7 +440,7 @@ function frame() {
   look = lerp(look, dragX, smooth)
   pitch = lerp(pitch, dragY, smooth)
   zoom = lerp(zoom, mag, smooth)
-  lift = lerp(lift, selected?.lift || 0, smooth)
+  lift = lerp(lift, requestedHeight, smooth)
   const mobile = clamp((1.15 - camera.aspect) * 1.55, 0, 1)
   const e = T.MathUtils.smootherstep(transition, 0, 1),
     orbit = angle + look
@@ -445,7 +464,7 @@ function frame() {
   const tilt = lerp(-0.018 - mobile * 0.085, -0.144 + pitch, e)
   camera.rotation.set(tilt, -yaw, 0, 'YXZ')
   camera.fov = lerp(23 + mobile * 22, (43 + mobile * 14) / zoom, e)
-  const eyes = firstPerson || zoom > 1.3
+  const eyes = firstPerson || zoom > 1.3 || lift > 0.5
   pivot.visible = selected === cross || (!eyes && !lookingDown && !selected)
   railing.visible = selected === cross || eyes || lookingDown || e < 0.89
   if (selected === cross) {
@@ -463,7 +482,7 @@ function frame() {
     const focusTilt = elevation - (0.072 + mobile * 0.14) / zoom
     const pan = selected && innerWidth > 786 ? 0.12 / zoom : 0
     camera.rotation.set(
-      lookingDown ? -1.32 : selected ? focusTilt : -0.109 / zoom + pitch,
+      lookingDown ? -1.32 : selected ? focusTilt : -0.109 + pitch,
       selected ? -angle + pan : -orbit,
       0,
       'YXZ',
