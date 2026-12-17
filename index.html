@@ -9,6 +9,9 @@
     <script src="three.min.js"></script>
   </head>
   <body>
+    <a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+      >© OpenStreetMap contributors</a
+    >
     <div id="veil"></div>
     <header>
       <button id="summit" class="brand" disabled>
@@ -25,13 +28,13 @@
       </nav>
     </header>
     <div id="intro">
-      <div class="eyebrow">Québec, Canada</div>
+      <div class="eyebrow">Mont Royal · Québec</div>
       <h1>Montréal</h1>
       <div class="row">
         <button id="start" class="primary">
           <span data-fr="En balade">Start walk</span><i data-icon="arrow"></i>
         </button>
-        <div class="stat"><i data-icon="height"></i>263 m</div>
+        <div class="stat"><i data-icon="height"></i>241 m</div>
         <div class="stat"><i data-icon="wind"></i>18 km/h</div>
       </div>
     </div>
@@ -66,6 +69,7 @@
           <button id="right" data-icon="right" aria-label="Walk right"></button>
         </div>
         <div class="row" id="actions">
+          <button id="down" data-icon="down" aria-label="Look down"></button>
           <button id="view" data-icon="eye" aria-label="First person"></button>
           <button id="places" data-icon="pin" aria-label="Landmarks"></button>
           <button id="sit" data-icon="sit" aria-label="Sit"></button>
@@ -91,6 +95,8 @@
       if (!document.createElement('canvas').getContext('webgl2'))
         document.getElementById('error').hidden = false
     </script>
+    <script src="ridges.js"></script>
+    <script src="map.js"></script>
     <script src="skyline.js"></script>
     <script src="walk.js"></script>
     <script src="radio.js"></script>

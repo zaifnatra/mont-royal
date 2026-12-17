@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id)
 const icons = {
+  down: 'M5 5l7 7 7-7M5 12l7 7 7-7',
   eye: 'M1 12Q12-4 23 12 12 28 1 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   moon: 'M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z M17 3v5m-2.5-2.5h5',
   sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
@@ -34,13 +35,15 @@ const clamp = T.MathUtils.clamp,
   lerp = T.MathUtils.lerp,
   wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-let firstPerson = false,
+let lookingDown = false,
+  firstPerson = false,
   active = false,
   fr = false,
   dark = false,
   sitting = true,
   selected = null
-let angle = 0,
+const cityBearing = 118 * rad
+let angle = cityBearing,
   look = 0,
   pitch = 0,
   zoom = 1,
@@ -80,6 +83,7 @@ $('full').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 document.onfullscreenchange = () => icon('full', document.fullscreenElement ? 'shrink' : 'expand')
 const names = {
+  down: ['Look down (L)', 'Regarder en bas (L)'],
   view: ['First person (V)', 'Vue subjective (V)'],
   summit: ['Mount Royal cross', 'Croix du mont Royal'],
   full: ['Full screen', 'Plein écran'],
@@ -99,7 +103,7 @@ const names = {
 }
 function labels() {
   names.sit = sitting ? ['Stand up (S)', 'Se lever (S)'] : ['Sit down (S)', 'S’asseoir (S)']
-  names.dusk = dark ? ['Sunset (N)', 'Crépuscule (N)'] : ['Night (N)', 'Nuit (N)']
+  names.dusk = dark ? ['Sunrise (N)', 'Aube (N)'] : ['Night (N)', 'Nuit (N)']
   for (let [id, pair] of Object.entries(names)) {
     $(id).title = pair[+fr]
     $(id).setAttribute('aria-label', pair[+fr])
@@ -136,7 +140,16 @@ $('sit').onclick = () => {
   seat(!sitting)
   resetLook()
 }
+$('down').onclick = () => {
+  const next = !lookingDown
+  closeInfo()
+  resetLook()
+  lookingDown = next
+  $('down').setAttribute('aria-pressed', String(next))
+}
 function resetLook() {
+  lookingDown = false
+  $('down').setAttribute('aria-pressed', 'false')
   dragX = 0
   dragY = 0
   mag = 1
@@ -165,11 +178,19 @@ for (let s of sites) {
   s.btn = btn
 }
 function describe() {
-  $('counter').textContent = String(sites.indexOf(selected) + 1).padStart(2, '0') + ' / 0' + sites.length
+  const { point, angle } = selected
+  const distance = point
+    ? (Math.hypot(point.x, point.z) / 1000).toLocaleString(fr ? 'fr-CA' : 'en-CA', {
+        maximumFractionDigits: 1,
+      }) + ' km'
+    : ''
+  const bearing = (Math.round(angle / rad) + 360) % 360
+  $('counter').textContent = point ? bearing + '° · ' + distance : '45.50884° N · 73.58790° W'
   $('info').querySelector('h2').textContent = selected.name
   $('info').querySelector('p').textContent = fr ? selected.fr : selected.description
 }
 function focusOn(s) {
+  resetLook()
   selected = s
   describe()
   clearTimeout(tipTimer)
@@ -179,7 +200,7 @@ function focusOn(s) {
   goal = s === cross ? angle : s.angle
   dragY = 0.035
   dragX = 0
-  mag = 1.37
+  mag = innerWidth < 700 ? 2.2 : 3.2
 }
 function nearest() {
   return sites
@@ -209,7 +230,7 @@ function pins() {
     const v = s.point.clone().project(camera)
     let x = ((v.x + 1) * innerWidth) / 2,
       y = ((1 - v.y) * innerHeight) / 2
-    let half = s.name.length * (innerWidth < 740 ? 3.4 : 4) + 19
+    let half = s.name.length * (innerWidth < 786 ? 3.6 : 4.2) + 18
     let show =
       transition > 0.92 &&
       !selected &&
@@ -280,7 +301,7 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.repeat) return
-  const action = { v: 'view', s: 'sit', n: 'dusk', m: 'sound', p: 'photo', Escape: 'close' }[k]
+  const action = { l: 'down', v: 'view', s: 'sit', n: 'dusk', m: 'sound', p: 'photo', Escape: 'close' }[k]
   if (typeof action === 'string') $(action).click()
 })
 addEventListener('keyup', (e) => {
@@ -300,10 +321,11 @@ canvas.onlostpointercapture = (e) => pointers.delete(e.pointerId)
 canvas.onpointermove = (e) => {
   let old = pointers.get(e.pointerId)
   if (!old) return
+  if (lookingDown) resetLook()
   let distance = pointers.size === 2 ? span() : 0
   pointers.set(e.pointerId, e)
   if (distance) {
-    mag = clamp((mag * span()) / distance, 0.72, 3.1)
+    mag = clamp((mag * span()) / distance, 0.72, 6)
     return
   }
   closeInfo()
@@ -313,7 +335,7 @@ canvas.onpointermove = (e) => {
 canvas.onwheel = (e) => {
   if (active) {
     e.preventDefault()
-    mag = clamp(mag * Math.exp(-e.deltaY * 0.0012), 0.72, 3.1)
+    mag = clamp(mag * Math.exp(-e.deltaY * 0.0012), 0.72, 6)
   }
 }
 canvas.ondblclick = () => {
@@ -334,6 +356,9 @@ $('photo').onclick = async () => {
   ctx.shadowColor = '#13141f'
   ctx.shadowBlur = 10
   ctx.fillText('Montréal', size * 0.62, card.height - size * 0.68)
+  ctx.font = Math.max(11, size * 0.22) + 'px Sans'
+  ctx.textAlign = 'right'
+  ctx.fillText('© OpenStreetMap contributors', card.width - 12, card.height - 12)
   const blob = await new Promise((resolve) => card.toBlob(resolve, 'image/jpeg', 0.95))
   const file = new File([blob], 'Mont-Royal.jpg', { type: 'image/jpeg' })
   const link = URL.createObjectURL(blob)
@@ -358,48 +383,65 @@ function frame() {
   fill.intensity = 1.62 - n * 0.93
   fill.color.setRGB(1 - 0.69 * n, 0.77 - 0.36 * n, 0.69 + 0.21 * n)
   rim.intensity = 1.1 - n * 0.46
-  transition = lerp(transition, +active, reduce ? 1 : 1 - Math.exp(-dt * 3.25))
+  if (active) transition = reduce ? 1 : Math.min(1, transition + dt / 2.35)
   sit = lerp(sit, +sitting, smooth)
   speed = lerp(speed, direction, smooth)
   if (selected) angle += wrap(goal - angle) * smooth * 0.62
-  else angle += speed * dt * 0.44
+  else angle += speed * dt * 0.32
   stride += Math.abs(speed) * dt * 9
   look = lerp(look, dragX, smooth)
   pitch = lerp(pitch, dragY, smooth)
   zoom = lerp(zoom, mag, smooth)
   const mobile = clamp((1.15 - camera.aspect) * 1.55, 0, 1)
-  const e = transition,
+  const e = T.MathUtils.smootherstep(transition, 0, 1),
     orbit = angle + look
-  const startAngle = (-50 - 17 * mobile) * rad
+  const introBearing = (111 - 4 * mobile) * rad
+  const startAngle = introBearing - pi * 0.49
   pivot.rotation.y = -lerp(startAngle, angle, e)
   hips.rotation.y = lerp(-0.07, -speed * pi * 0.5, e)
   pose(t, sit, Math.abs(speed), stride)
   fly(t)
   lights(t)
-  camera.position.set(
-    lerp(-3.85, -0.91, e),
-    lerp(1.53 + mobile * 0.23, 1.99 - sit * 0.37, e),
-    lerp(-6.38, -4.05, e),
-  )
-  camera.position.applyAxisAngle(axis, pivot.rotation.y)
-  const yaw = lerp(-mobile * 0.14, orbit + 0.04 + 0.14 * mobile, e)
-  const tilt = lerp(-0.085 - mobile * 0.22, -0.197 + pitch, e)
+  // Sweep around, rather than through, the steel lattice on the way to the deck.
+  const drift = reduce ? 0 : Math.sin(t * 0.19)
+  const radius = 45 + drift * 1.1 + mobile * 4
+  const offset = lerp(-Math.min(9.55, 8.65 * camera.aspect - 5.45), -2.3, mobile)
+  const from = Math.atan2(offset, -radius) + introBearing
+  const to = angle - Math.atan2(1.08, 3.13)
+  const arc = from + (to - from) * e
+  const r = lerp(Math.hypot(offset, radius), 2.65, 1 - (1 - e) ** 2)
+  camera.position.set(r * Math.sin(arc), lerp(4.4 + drift * 0.21, 2.09 - sit * 0.4, e), -r * Math.cos(arc))
+  const yaw = lerp(introBearing, orbit + 0.043 + 0.14 * mobile, e)
+  const tilt = lerp(-0.018 - mobile * 0.085, -0.144 + pitch, e)
   camera.rotation.set(tilt, -yaw, 0, 'YXZ')
-  camera.fov = lerp(48 + mobile * 17, 64 / zoom, e)
-  pivot.visible = selected === cross || (!firstPerson && !selected)
+  camera.fov = lerp(23 + mobile * 22, (43 + mobile * 14) / zoom, e)
+  const eyes = firstPerson || zoom > 1.3
+  pivot.visible = selected === cross || (!eyes && !lookingDown && !selected)
+  railing.visible = selected === cross || eyes || lookingDown || e < 0.89
   if (selected === cross) {
-    camera.position.set(6, 6, 20 + mobile * 17)
-    camera.lookAt(0, 2.7, 0)
-    camera.fov = 59
-  } else if (firstPerson || selected) {
-    camera.position.set(0, 1.7 - sit * 0.8, -7.87).applyAxisAngle(axis, -angle)
-    camera.rotation.set(selected ? -0.102 : -0.14 + pitch, selected ? -angle : -orbit, 0, 'YXZ')
+    camera.position.set(4, 5, 27 + mobile * 13).applyAxisAngle(axis, -crossHeading)
+    camera.rotation.set(-0.14, -crossHeading, 0, 'YXZ')
+    camera.fov = 43 + mobile * 15
+  } else if (eyes || lookingDown || selected) {
+    camera.position.set(0, 1.7 - sit * 0.8, lookingDown ? -8.21 : -7.87).applyAxisAngle(axis, -angle)
+    const elevation = selected
+      ? Math.atan2(selected.point.y - camera.position.y, Math.hypot(selected.point.x, selected.point.z))
+      : 0
+    const focusTilt = elevation - (0.072 + mobile * 0.14) / zoom
+    const pan = selected && innerWidth > 786 ? 0.12 / zoom : 0
+    camera.rotation.set(
+      lookingDown ? -1.32 : selected ? focusTilt : -0.109 / zoom + pitch,
+      selected ? -angle + pan : -orbit,
+      0,
+      'YXZ',
+    )
+    camera.fov = lookingDown ? 78 : (46 + mobile * 13) / zoom
   }
   camera.updateProjectionMatrix()
   renderer.render(scene, camera)
   if (active) {
     pins()
-    const deg = ((Math.round(-camera.rotation.y / rad + 160) % 360) + 360) % 360
+    const deg = ((Math.round(-camera.rotation.y / rad) % 360) + 360) % 360
     const compass = (
       fr ? ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'] : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
     )[Math.round(deg / 45) % 8]

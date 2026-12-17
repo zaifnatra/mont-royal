@@ -39,66 +39,99 @@ function ring(r, y, size, color) {
   m.rotation.x = pi / 2
   return m
 }
-for (let s of [3.8, 7.89, 7.96]) ring(s, -0.062, 0.073, steel)
-ring(7.72, 0.003, 0.023, gold)
-ring(7.63, 0.002, 0.007, white)
-ring(7.96, -0.12, 0.013, 0xf9a538)
-for (let i = 0; i < 192; i++) {
-  let a = (tau * i) / 192,
+// Suspended steel annulus and trusses. This catwalk is fictional.
+const crossHeading = 104 * rad,
+  structure = group(scene)
+structure.rotation.y = -crossHeading
+for (const r of [6.08, 7.89, 7.96]) ring(r, -0.058, 0.072, steel)
+ring(7.73, 0.014, 0.026, gold)
+ring(7.64, 0.014, 0.009, white)
+ring(7.91, -0.16, 0.018, 0xfc9921)
+const railing = group(scene)
+for (let i = 0; i < 256; i++) {
+  const a = (i * tau) / 256,
     x = Math.sin(a),
     z = Math.cos(a)
-  part(
-    cube,
-    5.36 * x,
-    -0.108,
-    5.36 * z,
-    0.157,
-    0.21,
-    3.14,
-    pick([0x978479, 0x856e64, 0x948176, 0x7d706b]),
-    0,
-    a,
-  )
-  part(cube, 6.65 * x, -0.106, 6.65 * z, 0.204, 0.21, 0.86, pick([0x978479, 0x856e64, 0x948176]), 0, a)
-  part(cube, 7.45 * x, -0.107, 7.45 * z, 0.231, 0.21, 0.94, pick([0x917969, 0x998479, 0x92796b]), 0, a)
-  part(cube, 7.83 * x, -0.1, 7.83 * z, 0.245, 0.19, 0.126, steel, 0, a)
-  part(ball, 7.83 * x, -0.003, 7.83 * z, 0.042, 0.019, 0.042, white)
+  for (let j = 0; j < 4; j++) {
+    const r = 6.3 + j * 0.444
+    part(cube, r * x, -0.061, r * z, r * 0.0245, 0.117, 0.45, 0x92979d, 5, a)
+  }
+  part(cube, x * 7.845, -0.091, z * 7.845, 0.196, 0.18, 0.15, 0x485364, 0, a)
+  if (i % 2 === 0) part(ball, 7.83 * x, 0.003, 7.83 * z, 0.046, 0.018, 0.046, white)
   if (i % 8 === 0) {
-    part(cube, 3.82 * x, 0.525, 3.82 * z, 0.095, 1.15, 0.095, steel)
-    part(cube, 3.82 * x, 1.06, 3.82 * z, 0.116, 0.073, 0.116, 0xffb461, 3)
-    bar([7.9 * x, -0.24, 7.9 * z], [1.1 * x, -5.5, 1.1 * z], 0.25, steel)
-  }
-}
-tube(scene, steel, 0, -0.245, 0, 7.97, 0.16)
-for (let y of [0.29, 0.62, 1.12]) ring(3.82, y, y > 1 ? 0.05 : 0.015, steel)
-// Latticework and pearl lights of the cross.
-for (let i = -11; i < 5; i++) {
-  let y = i * 2
-  for (let j of [-1, 1]) {
-    bar([j, y, -1], [j, y + 2, 1], 0.087, white)
-    bar([j, y, 1], [j, y + 2, -1], 0.087, white)
-    bar([-1, y, j], [1, y + 2, j], 0.087, white)
-    bar([1, y, j], [-1, y + 2, j], 0.087, white)
-    for (let k of [-1, 1]) {
-      part(cube, j, y + 1, k, 0.18, 2, 0.18, white)
-      for (let l = 0; l < 4; l++) part(ball, j * 1.11, y + l * 0.5, k * 1.11, 0.2, 0.2, 0.2, 0xffefcf, 3)
-    }
-  }
-}
-for (let j of [-1, 1]) {
-  for (let k = 1; k <= 5; k++) {
-    for (let z of [-0.98, 0.98]) {
-      const x = j * (k - 0.5) * 1.8
-      for (let y of [4, 6]) {
-        part(cube, x, y, z, 1.8, 0.14, 0.14, white)
-        for (let l = -1; l <= 1; l++) part(ball, x + l * 0.6, y, z * 1.1, 0.22, 0.22, 0.22, 0xffedc8, 3)
-      }
-      bar([x - 0.9, 4, z], [x + 0.9, 6, z], 0.1, white)
-      bar([x - 0.9, 6, z], [x + 0.9, 4, z], 0.1, white)
-    }
+    part(cube, 7 * x, -0.14, 7 * z, 0.08, 0.29, 1.84, steel, 0, a)
+    bar([7.9 * x, -0.23, 7.9 * z], [1 * x, -4.1, z], 0.135, steel)
+    bar([6.1 * x, -0.23, 6.1 * z], [1 * x, -0.23, z], 0.19, steel)
+    bar([2 * x, -3.52, 2 * z], [4.7 * x, -0.27, 4.7 * z], 0.09, steel)
   }
 }
 flush()
+for (let j = 0; j < 32; j++) {
+  const a = (j * tau) / 32,
+    x = Math.sin(a),
+    z = Math.cos(a)
+  part(cube, 6.11 * x, 0.534, 6.11 * z, 0.062, 1.13, 0.062, steel)
+  part(cube, 6.11 * x, 0.965, 6.11 * z, 0.065, 0.079, 0.065, 0xffb053, 3)
+}
+flush(railing)
+for (const y of [0.25, 0.52, 0.79, 1.1]) railing.add(ring(6.11, y, y > 1 ? 0.044 : 0.009, steel))
+// 31.4 m cross with a narrow, double-braced lattice and perimeter lamps.
+const lamps = []
+function bulb(x, y, z) {
+  part(ball, x, y, z, 0.12, 0.12, 0.12, 0xfff4de, 3)
+  lamps.push(x, y, z)
+}
+const zinc = 0x777b83
+for (let j = 0; j < 22; j++) {
+  const y = -21.4 + j * 1.425
+  for (const s of [-1, 1]) {
+    for (const side of [-1, 1]) {
+      bar([s * 0.72, y, side * 0.72], [s * 0.72, y + 1.425, -side * 0.72], 0.044, zinc)
+      bar([s * 0.72, y, side * 0.72], [-s * 0.72, y + 1.425, side * 0.72], 0.044, zinc)
+      part(cube, s * 0.72, y + 0.7125, side * 0.72, 0.095, 1.425, 0.095, 0x545867)
+      for (let i = 0; i < 4; i++) bulb(s * 0.795, y + i * 0.35625, side * 0.8)
+    }
+    part(cube, 0, y, s * 0.72, 1.5, 0.063, 0.064, zinc)
+    part(cube, s * 0.72, y, 0, 0.064, 0.063, 1.5, zinc)
+  }
+}
+for (const s of [-1, 1]) {
+  for (let j = 0; j < 3; j++) {
+    const x = s * (1.43 + j * 1.43)
+    for (const side of [-1, 1]) {
+      const z = side * 0.72
+      for (const y of [4.25, 5.675]) {
+        part(cube, x, y, z, 1.44, 0.098, 0.098, 0x545867)
+        for (let l = -2; l < 2; l++) bulb(x + l * 0.356, y, z * 1.13)
+        part(cube, x + s * 0.715, y, 0, 0.071, 0.071, 1.5, zinc)
+      }
+      part(cube, x + s * 0.715, 4.96, z, 0.08, 1.43, 0.08, zinc)
+      bar([x - 0.716, 4.25, z], [x + 0.716, 5.675, z], 0.05, zinc)
+      bar([x + 0.716, 4.25, z], [x - 0.716, 5.675, z], 0.05, zinc)
+    }
+  }
+}
+flush(structure)
+const halos = shader(
+  `
+ void main(){
+  vec4 mv=modelViewMatrix*vec4(position,1.);
+  gl_Position=projectionMatrix*mv;
+  gl_PointSize=clamp(365.*projectionMatrix[1][1]/-mv.z,3.,128.);
+ }`,
+  `
+ void main(){
+  float r=length(gl_PointCoord-.5);
+  gl_FragColor=vec4(.66,.79,1.,n*.16*exp(-9.*r));
+ }`,
+)
+halos.depthWrite = false
+halos.depthTest = false
+halos.transparent = true
+halos.blending = T.AdditiveBlending
+const bulbs = new T.BufferGeometry()
+bulbs.setAttribute('position', new T.Float32BufferAttribute(lamps, 3))
+structure.add(new T.Points(bulbs, halos))
 
 // The walker faces local -Z. Hips, knees and shoulders pivot independently.
 const pivot = group(scene),
@@ -218,7 +251,7 @@ for (let i = 0; i < 12; i++) {
 }
 function fly(t) {
   birds.forEach(({ bird, wings, phase }, i) => {
-    const a = t * 0.021 + i * 0.041 - 1.04
+    const a = t * 0.021 + i * 0.041 + 1.45
     bird.position.set(
       Math.sin(a) * 108,
       14 + Math.sin(i * 4) * 3 + Math.cos(t + i) * 0.54,

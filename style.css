@@ -1,4 +1,8 @@
 @font-face {
+  font-family: Sign;
+  src: url(sign.ttf);
+}
+@font-face {
   font-family: Display;
   src: url(Display.ttf);
 }
@@ -50,8 +54,8 @@ main {
 }
 #veil {
   background:
-    linear-gradient(180deg, #0d143849, transparent 21%, transparent 60%, #0b13294d),
-    radial-gradient(ellipse 77% 80% at 3% 103%, #091528e8, transparent);
+    linear-gradient(180deg, #0d143881, transparent 21%, transparent 60%, #0b13294d),
+    radial-gradient(ellipse 77% 80% at 3% 103%, #071223f7, transparent);
   transition: opacity 0.7s;
 }
 body.active #veil {
@@ -167,6 +171,15 @@ a:focus-visible {
   outline: 3px solid #ffd480;
   outline-offset: 3px;
 }
+#credit {
+  position: fixed;
+  bottom: 2px;
+  right: 6px;
+  font: 10px sans-serif;
+  color: #fff9;
+  text-shadow: 0 1px 3px #000;
+  z-index: 5;
+}
 #intro {
   position: fixed;
   left: calc(var(--space) + 1vw);
@@ -197,7 +210,11 @@ h2 {
   letter-spacing: -0.048em;
 }
 h1 {
-  margin: 0 0 0.23em -0.025em;
+  font-family: Sign, sans-serif;
+  letter-spacing: -0.015em;
+  font-size: min(11.6vw, 21vh);
+  text-transform: uppercase;
+  margin: 0.07em 0 0.27em -0.027em;
 }
 .primary {
   background: var(--accent);
@@ -389,7 +406,7 @@ dialog .primary {
   padding: 20px;
   text-align: center;
 }
-@media (max-width: 740px) {
+@media (max-width: 786px) {
   :root {
     --space: 16px;
   }
@@ -420,7 +437,7 @@ dialog .primary {
     bottom: max(7vh, env(safe-area-inset-bottom));
   }
   h1 {
-    font-size: 20vw;
+    font-size: 21vw;
     margin-bottom: 0.34em;
   }
   .eyebrow {
@@ -469,6 +486,9 @@ dialog .primary {
     gap: 4px;
     font-size: 12px;
     padding: 4px;
+  }
+  #radio div {
+    display: none;
   }
   #radio small {
     font-size: 9px;

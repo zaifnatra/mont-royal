@@ -16,6 +16,19 @@ async function test() {
     await page.goto(pathToFileURL(join(__dirname, 'index.html')).href)
     await page.click('#start')
     await page.waitForSelector('.marker:visible')
+    // Independently check the stadium sightline from the mapped cross, not the UI's own yaw.
+    const stadium = await page.evaluate(() => {
+      const s = sites.find((site) => site.name === 'Stade olympique')
+      focusOn(s)
+      return { range: Math.hypot(s.point.x, s.point.z), bearing: (s.angle * 180) / Math.PI }
+    })
+    assert.ok(stadium.range > 6000 && stadium.range < 6600)
+    assert.ok(stadium.bearing > 24 && stadium.bearing < 30)
+    await page.waitForFunction(() => document.getElementById('compass').textContent.includes('027°'))
+    await page.click('#close')
+    await page.keyboard.press('l')
+    assert.equal(await page.getAttribute('#down', 'aria-pressed'), 'true')
+    await page.keyboard.press('l')
     const heading = () => page.textContent('#compass')
     const before = await heading()
     await page.keyboard.down('d')
