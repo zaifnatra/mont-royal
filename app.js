@@ -47,6 +47,7 @@ let angle = cityBearing,
   look = 0,
   pitch = 0,
   zoom = 1,
+  lift = 0,
   dragX = 0,
   dragY = 0,
   mag = 1
@@ -91,6 +92,7 @@ const names = {
   lang: ['Français', 'English'],
   play: ['Play or pause', 'Lecture ou pause'],
   skip: ['Next station', 'Station suivante'],
+  destinations: ['All places', 'Tous les lieux'],
   places: ['Landmarks', 'Repères'],
   photo: ['Take a postcard', 'Prendre une photo'],
   close: ['Close', 'Fermer'],
@@ -168,6 +170,13 @@ const cross = {
   fr: 'La croix d’acier veille sur Montréal depuis 1924. Cette passerelle circulaire est imaginaire. Essayez la vue de nuit.',
 }
 sites.push(cross)
+const destinations = $('destinations')
+for (const s of [...sites].sort((a, b) => a.name.localeCompare(b.name, 'fr-CA')))
+  destinations.add(new Option(s.name, sites.indexOf(s)))
+destinations.onchange = () => {
+  focusOn(sites[destinations.value])
+  destinations.blur()
+}
 for (let s of sites) {
   if (s === cross) continue
   let btn = document.createElement('button')
@@ -185,7 +194,9 @@ function describe() {
       }) + ' km'
     : ''
   const bearing = (Math.round(angle / rad) + 360) % 360
-  $('counter').textContent = point ? bearing + '° · ' + distance : '45.50884° N · 73.58790° W'
+  const aerialLabel = selected.lift ? (fr ? ' · Vue aérienne +' : ' · Aerial +') + selected.lift + ' m' : ''
+  $('counter').textContent = point ? bearing + '° · ' + distance + aerialLabel : '45.50884° N · 73.58790° W'
+  destinations.value = sites.indexOf(selected)
   $('info').querySelector('h2').textContent = selected.name
   $('info').querySelector('p').textContent = fr ? selected.fr : selected.description
 }
@@ -200,7 +211,8 @@ function focusOn(s) {
   goal = s === cross ? angle : s.angle
   dragY = 0.035
   dragX = 0
-  mag = innerWidth < 700 ? 2.2 : 3.2
+  const range = s.point ? Math.hypot(s.point.x, s.point.z) : 0
+  mag = (innerWidth < 700 ? 0.74 : 1) * clamp(2.6 + range / 690, 3, 6.5)
 }
 function nearest() {
   return sites
@@ -225,13 +237,18 @@ $('close').onclick = () => {
 }
 function pins() {
   const taken = []
-  for (const s of sites) {
-    if (s === cross) continue
+  const facing = -camera.rotation.y
+  // Give the centre of the view priority when several labels overlap.
+  const ranked = sites
+    .filter((s) => s !== cross)
+    .sort((a, b) => Math.abs(wrap(a.angle - facing)) - Math.abs(wrap(b.angle - facing)))
+  for (const s of ranked) {
     const v = s.point.clone().project(camera)
     let x = ((v.x + 1) * innerWidth) / 2,
       y = ((1 - v.y) * innerHeight) / 2
     let half = s.name.length * (innerWidth < 786 ? 3.6 : 4.2) + 18
     let show =
+      taken.length < (innerWidth < 786 ? 2 : 5) &&
       transition > 0.92 &&
       !selected &&
       v.z < 1 &&
@@ -240,7 +257,7 @@ function pins() {
       x < innerWidth - half &&
       y > 124 &&
       y < innerHeight - 137
-    let length = 41
+    let length = 46
     if (show) {
       for (let i = 0; i < 3; i++) {
         if (!taken.some((b) => Math.abs(b.x - x) < half + b.half && Math.abs(y - length - b.top) < 41)) break
@@ -289,6 +306,7 @@ for (const [id, d] of [
 addEventListener('blur', () => walk(0))
 const keys = { ArrowLeft: -1, ArrowRight: 1, a: -1, d: 1 }
 addEventListener('keydown', (e) => {
+  if (e.target === destinations) return
   if (e.metaKey || e.ctrlKey || e.altKey || $('postcard').open) return
   let k = e.key.length === 1 ? e.key.toLowerCase() : e.key
   if (!active) {
@@ -325,8 +343,14 @@ canvas.onpointermove = (e) => {
   let distance = pointers.size === 2 ? span() : 0
   pointers.set(e.pointerId, e)
   if (distance) {
-    mag = clamp((mag * span()) / distance, 0.72, 6)
+    mag = clamp((mag * span()) / distance, 0.72, 10)
     return
+  }
+  if (selected?.point) {
+    dragY = camera.rotation.x + 0.109 / zoom
+    dragX = -camera.rotation.y - angle
+    pitch = dragY
+    look = dragX
   }
   closeInfo()
   dragX -= ((e.x - old.x) * 1.68) / innerHeight / mag
@@ -335,7 +359,7 @@ canvas.onpointermove = (e) => {
 canvas.onwheel = (e) => {
   if (active) {
     e.preventDefault()
-    mag = clamp(mag * Math.exp(-e.deltaY * 0.0012), 0.72, 6)
+    mag = clamp(mag * Math.exp(-e.deltaY * 0.0012), 0.72, 10)
   }
 }
 canvas.ondblclick = () => {
@@ -359,7 +383,7 @@ $('photo').onclick = async () => {
   ctx.font = Math.max(11, size * 0.22) + 'px Sans'
   ctx.textAlign = 'right'
   ctx.fillText(
-    '© Gouvernement du Québec · Ville de Montréal (CC BY 4.0) · © OpenStreetMap contributors',
+    '© Gouvernement du Québec · Ville de Montréal (CC BY 4.0) · NRCan · © OpenStreetMap contributors',
     card.width - 12,
     card.height - 12,
     card.width - 24,
@@ -397,6 +421,7 @@ function frame() {
   look = lerp(look, dragX, smooth)
   pitch = lerp(pitch, dragY, smooth)
   zoom = lerp(zoom, mag, smooth)
+  lift = lerp(lift, selected?.lift || 0, smooth)
   const mobile = clamp((1.15 - camera.aspect) * 1.55, 0, 1)
   const e = T.MathUtils.smootherstep(transition, 0, 1),
     orbit = angle + look
@@ -428,9 +453,12 @@ function frame() {
     camera.rotation.set(-0.14, -crossHeading, 0, 'YXZ')
     camera.fov = 43 + mobile * 15
   } else if (eyes || lookingDown || selected) {
-    camera.position.set(0, 1.7 - sit * 0.8, lookingDown ? -8.21 : -7.87).applyAxisAngle(axis, -angle)
+    camera.position.set(0, 1.7 + lift - sit * 0.8, lookingDown ? -8.21 : -7.87).applyAxisAngle(axis, -angle)
     const elevation = selected
-      ? Math.atan2(selected.point.y - camera.position.y, Math.hypot(selected.point.x, selected.point.z))
+      ? Math.atan2(
+          selected.point.y - camera.position.y,
+          Math.hypot(selected.point.x, selected.point.z) - 7.87,
+        )
       : 0
     const focusTilt = elevation - (0.072 + mobile * 0.14) / zoom
     const pan = selected && innerWidth > 786 ? 0.12 / zoom : 0
@@ -456,4 +484,17 @@ function frame() {
   }
   requestAnimationFrame(frame)
 }
+// A local link can open any stop without a server.
+function openStop() {
+  const stop = sites.find((s) => '#' + encodeURIComponent(s.name) === location.hash)
+  if (!stop) return
+  if (!active) $('start').click()
+  transition = 1
+  focusOn(stop)
+  angle = goal
+  zoom = mag
+  lift = stop.lift || 0
+}
+addEventListener('hashchange', openStop)
+openStop()
 frame()

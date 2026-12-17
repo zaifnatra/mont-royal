@@ -19,11 +19,29 @@ async function test() {
     await page.waitForFunction(() =>
       [
         facade.uniforms.facades,
-        surface.uniforms.cityMap,
+        ...['nw', 'ne', 'sw', 'se', 'region'].map((key) => surface.uniforms[key]),
         surface.uniforms.detailMap,
         surface.uniforms.shadeMap,
       ].every(({ value }) => value.image?.naturalWidth > 0),
     )
+    // Cast from each camera to the stop, allowing the target's own facade.
+    const blocked = await page.evaluate(() => {
+      const solid = scene.children.filter((m) => m.material === facade || m.material === surface)
+      return sites
+        .filter((s) => {
+          if (!s.point) return false
+          const eye = new T.Vector3(0, s.lift + 1.7, 0)
+          const ray = new T.Raycaster(
+            eye,
+            s.point.clone().sub(eye).normalize(),
+            18,
+            eye.distanceTo(s.point) - 50,
+          )
+          return ray.intersectObjects(solid, false).length > 0
+        })
+        .map((s) => s.name)
+    })
+    assert.deepEqual(blocked, [])
     // Independently check the stadium sightline from the mapped cross, not the UI's own yaw.
     const stadium = await page.evaluate(() => {
       const s = sites.find((site) => site.name === 'Stade olympique')
@@ -46,6 +64,9 @@ async function test() {
     const site = await page.textContent('h2')
     await page.click('#next')
     assert.notEqual(await page.textContent('h2'), site)
+    await page.selectOption('#destinations', { label: 'Mile End' })
+    await page.waitForFunction(() => document.getElementById('compass').textContent.includes('NW'))
+    assert.equal(await page.textContent('h2'), 'Mile End')
     await page.click('#lang')
     assert.equal(await page.getAttribute('html', 'lang'), 'fr')
     await page.click('#close')
@@ -56,6 +77,9 @@ async function test() {
     assert.notEqual(await page.textContent('#tune'), station)
     await page.click('#play')
     await page.setViewportSize({ width: 390, height: 844 })
+    await page.evaluate(() => (location.hash = encodeURIComponent('Le Plateau')))
+    await page.waitForFunction(() => document.querySelector('h2').textContent === 'Le Plateau')
+    assert.equal(await page.evaluate(() => selected.lift), 0)
     await page.click('#sit')
     await page.click('#view')
     await page.click('#summit')

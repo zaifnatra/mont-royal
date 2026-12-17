@@ -12,6 +12,8 @@ import shapely as shp
 from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter, map_coordinates
 
+import lidar
+
 lon0, lat0 = -73.5879016, 45.5088387
 
 
@@ -32,8 +34,16 @@ dem = gaussian_filter(
 def elev(x, z):
     a = (180 + lon0 + x / 78148) / 360 * 8192
     b = (1 - np.arcsinh(np.tan(np.radians(lat0 - z / 111145))) / np.pi) * 4096
-    return map_coordinates(
-        dem, [(b - 2928) * 256 - 0.5, (a - 2419) * 256 - 0.5], order=1, mode="nearest"
+    local = lidar.sample(lidar.terrain, x, z)
+    return np.where(
+        local > -100,
+        local,
+        map_coordinates(
+            dem,
+            [(b - 2928) * 256 - 0.5, (a - 2419) * 256 - 0.5],
+            order=1,
+            mode="nearest",
+        ),
     )
 
 
@@ -138,6 +148,52 @@ hospital = {
     "Maison Générale des Religieuses Hospitalières de Saint-Joseph": 13,
 }
 
+
+def roof_height(poly):
+    left, top, right, bottom = poly.bounds
+    step = max(2, round(max(right - left, bottom - top) / 32))
+    z, x = np.mgrid[
+        int(top) + 1 : int(bottom) : step, int(left) + 1 : int(right) : step
+    ]
+    inside = shp.contains_xy(poly, x, z)
+    values = lidar.height[3300 + z[inside] // 2, 3300 + x[inside] // 2]
+    if len(values) < 4:
+        return 0
+    h = np.median(values)
+    return round(h) if 3.5 <= h <= 230 else 0
+
+
+def ridge(poly, h):
+    # Only add a hip roof when the centre stands above both eaves.
+    if not (
+        5 <= h <= 21
+        and 60 <= poly.area < 850
+        and len(poly.exterior.coords) == 5
+        and poly.equals(poly.convex_hull)
+    ):
+        return 0
+    pts = np.array(poly.exterior.coords)[:4]
+    if np.linalg.norm(pts[1] - pts[0]) < np.linalg.norm(pts[2] - pts[1]):
+        pts = np.roll(pts, 1, axis=0)
+    a, b, c, d = pts
+    span = np.linalg.norm(a - d)
+    if span < 6 or span > 22:
+        return 0
+    u = np.array([0.28, 0.5, 0.72])[:, None]
+    v = np.array([0.16, 0.5, 0.84])[:, None, None]
+    points = ((1 - u) * a + u * b) * (1 - v) + ((1 - u) * d + u * c) * v
+    sides = lidar.sample(lidar.height, points[:, :, 0], points[:, :, 1])
+    low, high = np.median(sides[[0, 2]]), np.median(sides[1])
+    if (
+        abs(high - h) > 5
+        or low < 4
+        or np.min(np.median(sides[1] - sides[[0, 2]], axis=1)) < 1.15
+    ):
+        return 0
+    return round(min(span * 0.28, 5, (high - low) * 1.4))
+
+
+measured = 0
 for t, points in ways():
     x, z = xy(*points[0])
     dist = math.hypot(x, z)
@@ -167,8 +223,23 @@ for t, points in ways():
             continue
         draw.polygon(pixels(p), fill=(random.randint(95, 245), 0, 0))
         h = number(t, "height") or number(t, "building:levels") * 3.25
+        measured_here = False
+        if t.get("name") == "Chalet du Mont-Royal":
+            h = 10
         if not h and 570 < x < 870 and -690 < z < -350:
             h = hospital.get(t.get("name"))
+        if dist > 6300 and h < 40:
+            continue
+        poly = shp.Polygon(p)
+        if (
+            not h
+            and dist < 6000
+            and poly.area > 40
+            and max(map(abs, poly.bounds)) < 6500
+        ):
+            h = roof_height(poly)
+            if h:
+                measured_here = True
         if not h:
             h = {
                 "apartments": 14,
@@ -179,18 +250,19 @@ for t, points in ways():
                 "school": 14,
                 "house": 8,
             }.get(t.get("building"), 8 + (x * 17 + z * 7) % 5)
-        if dist > 3200 and h < 21 and dist > 2000 + random.random() * 3000:
-            continue
-        if dist > 5100 and h < 40:
-            continue
         if h < 4:
             continue
-        poly = shp.Polygon(p).simplify(
-            1 if h >= 50 else max(2, dist / 850), preserve_topology=False
+        poly = poly.simplify(
+            1 if h >= 40 else min(4, max(1.2, dist / 1400)), preserve_topology=False
         )
         if (
             poly.geom_type != "Polygon"
-            or poly.area < max(32, (dist / 210) ** 2)
+            or poly.area
+            < (
+                40
+                if h >= 23
+                else max(40, (dist / 330) ** 2 * max(1, (dist / 3100) ** 2))
+            )
             or poly.area > 68000
         ):
             continue
@@ -200,12 +272,18 @@ for t, points in ways():
             or math.hypot(cx + 2260, cz - 1940) < 66
         ):
             continue
+        if (
+            math.hypot(cx - 4411, cz + 586) < 40
+            or math.hypot(cx + 2237, cz - 1883) < 50
+        ):
+            continue
         if math.hypot(cx - 1687, cz - 1179) < 50 and h > 160:
             h = 163
         if math.hypot(cx - 1506, cz - 806) < 25 and h > 160:
-            h = 188
+            h = 188 if "building:part" in t else 12
         if h > 235:
             continue
+        measured += measured_here
         item = (poly, round(h), round(number(t, "min_height")))
         if "building:part" in t:
             parts.append(item)
@@ -236,7 +314,7 @@ for level, path in roads:
     line = shp.LineString(path)
     for distance in range(10, int(line.length), 29 if level > 1 else 39):
         pt = line.interpolate(distance)
-        if math.hypot(pt.x, pt.y) < 3300:
+        if math.hypot(pt.x, pt.y) < 5400:
             lamps.add((round(pt.x), round(pt.y)))
 # Derive the river from the DEM, add smaller inland water polygons.
 for p in water_areas():
@@ -248,33 +326,39 @@ for poly, h, lo in houses:
         h = 10
     data.append((poly, h, lo))
 data.extend(parts)
-print(len(data), "building and part records")
+print(
+    len(data),
+    "building and part records;",
+    measured,
+    "records with LiDAR height estimates",
+)
 blocks = []
 for poly, h, lo in data:
     coords = list(poly.exterior.coords)[:-1]
-    blocks.extend([len(coords), h, lo])
+    rise = ridge(poly, h) if not lo and max(map(abs, poly.bounds)) < 5500 else 0
+    blocks.extend([len(coords), h - rise // 2, lo, rise])
     for a, b in coords:
         blocks.extend([round(a), round(b)])
 
-# Project the skyline west across a one-metre grid. Store the height
+# Project the skyline west across a two-metre grid. Store the height
 # reached by the shadow, so each floor can test its own exposure.
 roofs = Image.new("L", (4096, 4096))
 roof_draw = ImageDraw.Draw(roofs)
 for poly, h, lo in sorted(data, key=lambda row: row[1]):
     if h > lo:
         roof_draw.polygon(
-            [(a + 2048, b + 2048) for a, b in poly.exterior.coords], fill=h
+            [(a / 2 + 2048, b / 2 + 2048) for a, b in poly.exterior.coords], fill=h
         )
 shadow = np.asarray(roofs).T.copy().astype(np.float32)
 for i in range(4094, -1, -1):
     shift = int(i % 3 == 0)
     shadow[i, shift:] = np.maximum(
-        shadow[i, shift:], shadow[i + 1, : 4096 - shift] - 0.48
+        shadow[i, shift:], shadow[i + 1, : 4096 - shift] - 0.96
     )
 shade = Image.fromarray(np.round(shadow.T).astype(np.uint8))
 
-steps = np.arange(-160, 161)
-grid = np.round(steps * (9 + 42 * (steps / 160) ** 2))
+steps = np.arange(-240, 241)
+grid = np.round(steps * (5 + 29 * (steps / 240) ** 2))
 x, z = np.meshgrid(grid, grid)
 with Image.open("belfast_sunset_puresky.jpg") as original:
     original.draft("RGB", (4096, 2048))

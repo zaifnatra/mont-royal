@@ -10,7 +10,7 @@
   </head>
   <body>
     <div id="credit">
-      <a href="SOURCES.md" target="_blank" rel="noopener">© Québec · Ville de Montréal</a> /
+      <a href="SOURCES.md" target="_blank" rel="noopener">© Québec · Montréal · NRCan</a> /
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
         >© OpenStreetMap contributors</a
       >
@@ -37,7 +37,7 @@
         <button id="start" class="primary">
           <span data-fr="En balade">Start walk</span><i data-icon="arrow"></i>
         </button>
-        <div class="stat"><i data-icon="height"></i>241 m</div>
+        <div class="stat"><i data-icon="height"></i>244 m</div>
         <div class="stat"><i data-icon="wind"></i>18 km/h</div>
       </div>
     </div>
@@ -52,6 +52,10 @@
         <div class="row">
           <button id="prev" data-icon="left" aria-label="Previous"></button>
           <button id="next" data-icon="right" aria-label="Next"></button>
+          <label id="jump" class="glass"
+            ><span data-fr="Tous les lieux">All places</span> ▾
+            <select id="destinations"></select>
+          </label>
         </div>
       </aside>
       <div id="tip" data-fr="Glisser pour regarder · Pincer pour zoomer">
