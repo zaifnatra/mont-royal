@@ -73,6 +73,7 @@ $('down').onclick = () => {
   lookingDown = next
   $('down').setAttribute('aria-pressed', String(next))
 }
+$('compass').onclick = () => openAtlas()
 const altitude = $('altitude')
 let requestedHeight = 0
 function setAltitude(m) {
@@ -249,12 +250,27 @@ for (const [id, d] of [
 addEventListener('blur', () => walk(0))
 const keys = { ArrowLeft: -1, ArrowRight: 1, a: -1, d: 1 }
 addEventListener('keydown', (e) => {
-  if ($('album').open || e.target === $('tracks')) return
+  if (document.querySelector('dialog[open]') || e.target === $('tracks')) return
   if (e.target === destinations || (e.target === altitude && e.key.startsWith('Arrow'))) return
   if (e.metaKey || e.ctrlKey || e.altKey || $('postcard').open) return
   let k = e.key.length === 1 ? e.key.toLowerCase() : e.key
   if (!active) {
     if (k === 'Enter' && e.target === document.body) startWalk()
+    return
+  }
+  if (shot >= 0) {
+    const control = {
+      Escape: 'tour',
+      t: 'tour',
+      ArrowLeft: 'rewind',
+      ArrowRight: 'forward',
+      m: 'sound',
+      ' ': 'pause',
+    }[k]
+    if (typeof control === 'string') {
+      e.preventDefault()
+      if (!e.repeat) $(control).click()
+    }
     return
   }
   if (Object.hasOwn(keys, k)) {
@@ -268,6 +284,8 @@ addEventListener('keydown', (e) => {
     return
   }
   const action = {
+    t: 'tour',
+    g: 'compass',
     h: 'clean',
     l: 'down',
     v: 'view',
@@ -288,7 +306,7 @@ function span() {
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
 canvas.onpointerdown = (e) => {
-  if (!active) return
+  if (!active || shot >= 0) return
   canvas.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId, e)
 }
@@ -313,12 +331,13 @@ canvas.onpointermove = (e) => {
   dragY = clamp(dragY + ((e.y - old.y) * 1.5) / innerHeight / mag, -1.44, 1.4)
 }
 canvas.onwheel = (e) => {
-  if (active) {
+  if (active && shot < 0) {
     e.preventDefault()
     mag = clamp(mag * Math.exp(-e.deltaY * 0.0012), 0.72, 10)
   }
 }
 canvas.ondblclick = () => {
+  if (shot >= 0) return
   closeInfo()
   resetLook()
 }
@@ -360,9 +379,15 @@ const axis = new T.Vector3(0, 1, 0)
 function frame() {
   let dt = Math.min(0.12, clock.getDelta()),
     smooth = reduce ? 1 : 1 - Math.exp(-dt * 8)
+  if (document.querySelector('dialog[open]')) {
+    requestAnimationFrame(frame)
+    return
+  }
+  if (shot >= 0 && paused) dt = 0
   time.value += dt * (reduce ? 0.08 : 1)
   const t = time.value
-  night.value = lerp(night.value, +dark, reduce ? 1 : 1 - Math.exp(-dt * 3))
+  if (shot >= 0) advanceShot(dt)
+  else night.value = lerp(night.value, +dark, reduce ? 1 : 1 - Math.exp(-dt * 3))
   const n = night.value
   light.intensity = 2.2 - n * 1.38
   fill.intensity = 1.62 - n * 0.93
@@ -388,6 +413,7 @@ function frame() {
   pose(t, sit, Math.abs(speed), stride)
   fly(t)
   lights(t)
+  updateTraffic(t)
   // Sweep around, rather than through, the steel lattice on the way to the deck.
   const drift = reduce ? 0 : Math.sin(t * 0.19)
   const radius = 45 + drift * 1.1 + mobile * 4
@@ -428,15 +454,17 @@ function frame() {
   }
   // Protect sub-metre features against depth flicker on telephoto views.
   camera.near = eyes && zoom > 2 && pitch > -0.45 && !lookingDown && selected !== cross ? 3 : 0.19
+  if (shot >= 0) filmCamera()
   camera.updateProjectionMatrix()
   renderer.render(scene, camera)
-  if (active && !clean) {
+  if (active && !clean && shot < 0) {
     pins()
     const deg = ((Math.round(-camera.rotation.y / rad) % 360) + 360) % 360
     const compass = (
       fr ? ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'] : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
     )[Math.round(deg / 45) % 8]
-    $('compass').textContent = compass + ' · ' + String(deg).padStart(3, '0') + '°'
+    const heading = compass + ' · ' + String(deg).padStart(3, '0') + '°'
+    if ($('compass').textContent !== heading) $('compass').textContent = heading
   }
   requestAnimationFrame(frame)
 }
@@ -446,6 +474,7 @@ function openStop() {
   if (!stop) return
   if (!active) startWalk()
   transition = 1
+  if (shot >= 0) toggleTour()
   focusOn(stop)
   angle = goal
   zoom = mag

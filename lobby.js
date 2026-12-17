@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id)
 const icons = {
+  minus: 'M5 12h14',
   music: 'M9 17V5l12-3v15M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   gallery: 'M3 4h18v16H3z M3 16l5-5 4 4 3-3 6 6 M15 8h.5',
   clean: 'M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5M9 12h6',
@@ -48,6 +49,14 @@ const names = {
   summit: ['Mount Royal cross', 'Croix du mont Royal'],
   full: ['Full screen', 'Plein écran'],
   sound: ['Radio 514 (M)', 'Radio 514 (M)'],
+  compass: ['City map (G)', 'Carte de la ville (G)'],
+  tour: ['Play city tour (T)', 'Visite de la ville (T)'],
+  rewind: ['Previous scene', 'Scène précédente'],
+  forward: ['Next scene', 'Scène suivante'],
+  pause: ['Pause', 'Pause'],
+  visit: ['Explore this place', 'Explorer ce lieu'],
+  minimize: ['Minimize radio', 'Réduire la radio'],
+  goPhoto: ['Explore this place in 3D', 'Explorer ce lieu en 3D'],
   gallery: ['Photo gallery', 'Galerie photo'],
   stop: ['Stop radio', 'Arrêter la radio'],
   dismiss: ['Close', 'Fermer'],
@@ -92,17 +101,23 @@ $('lang').onclick = () => {
   })
   labels()
   if (selected) describe()
+  if (!$('film').hidden) describeShot()
 }
 labels()
 
 const photos = [
-  ['cross', 'Mont Royal · 244 m'],
-  ['old-port', 'Vieux-Port · La Grande Roue'],
-  ['north', 'Mile End · Saint-Michel-Archange'],
-  ['beacon', 'Place Ville Marie'],
-  ['bridge', 'Pont Jacques-Cartier'],
-  ['plateau', 'Le Plateau · Saint-Jean-Baptiste'],
-  ['midnight', 'Mont Royal · Minuit'],
+  ['cross', 'Mont Royal · 244 m', 'Croix du mont Royal', 0.58],
+  ['old-port', 'Vieux-Port · La Grande Roue', 'La Grande Roue', 0.58],
+  ['north', 'Mile End · Saint-Michel-Archange', 'Mile End', 0],
+  ['beacon', 'Place Ville Marie', 'Place Ville Marie', 1],
+  ['bridge', 'Pont Jacques-Cartier', 'Pont Jacques-Cartier', 0.58],
+  ['plateau', 'Le Plateau · Saint-Jean-Baptiste', 'Le Plateau', 0],
+  ['saint-viateur', 'Mile End · Saint-Viateur', 'Mile End', 0],
+  ['oratoire', 'Oratoire Saint-Joseph', 'Oratoire Saint-Joseph', 0],
+  ['wheel', 'La Grande Roue · Bassin Bonsecours', 'La Grande Roue', 0.58],
+  ['deck', 'Mont Royal · 244 m', 'Croix du mont Royal', 0.58],
+  ['fireworks', 'Pont Jacques-Cartier · Les feux', 'Pont Jacques-Cartier', 1],
+  ['midnight', 'Mont Royal · Minuit', 'Croix du mont Royal', 1],
 ]
 let slide = 0
 function showPhoto(i) {
@@ -111,7 +126,7 @@ function showPhoto(i) {
   const img = $('album').querySelector('img')
   img.src = 'photos/' + id + '.jpg'
   img.alt = name
-  $('caption').textContent = '0' + (slide + 1) + ' / 0' + photos.length + '　' + name
+  $('caption').textContent = String(slide + 1).padStart(2, '0') + ' / ' + photos.length + '　' + name
   if (!$('album').open) $('album').showModal()
 }
 for (const i of [1, 2, 3, 4]) {
@@ -124,6 +139,13 @@ for (const i of [1, 2, 3, 4]) {
   $('roll').append(thumb)
 }
 $('gallery').onclick = () => showPhoto(0)
+$('goPhoto').onclick = async () => {
+  const [, , place, level] = photos[slide]
+  $('album').close()
+  if (!$('start').disabled) await launch()
+  if (!$('error').hidden) return
+  openPlace(place, level)
+}
 $('dismiss').onclick = () => $('album').close()
 $('older').onclick = () => showPhoto(slide - 1)
 $('newer').onclick = () => showPhoto(slide + 1)
@@ -138,15 +160,15 @@ initRadio()
 
 // Keep the photo gallery and radio usable without downloading the 3D city.
 const capture = new URLSearchParams(location.search).has('capture')
-async function launch() {
+async function launch(touring = false) {
   const start = $('start')
   if (start.disabled) return
-  start.disabled = true
+  start.disabled = $('tour').disabled = $('goPhoto').disabled = true
   start.textContent = fr ? 'Chargement…' : 'Loading…'
   try {
     if (!document.createElement('canvas').getContext('webgl2')) throw Error('WebGL 2')
     await Promise.all(
-      ['three.min', 'ridges', 'map', 'imagery', 'skyline', 'walk', 'app'].map(
+      ['three.min', 'ridges', 'map', 'imagery', 'skyline', 'walk', 'traffic', 'app', 'tour', 'atlas-ui'].map(
         (name) =>
           new Promise((resolve, reject) => {
             const script = document.createElement('script')
@@ -168,6 +190,8 @@ async function launch() {
     )
     if (!capture) startWalk()
     openStop()
+    $('tour').disabled = $('goPhoto').disabled = false
+    if (touring || location.hash === '#tour') toggleTour()
     frame()
   } catch (error) {
     console.error(error)
@@ -178,7 +202,8 @@ async function launch() {
         : 'Could not load the city. Reload to try again.'
   }
 }
-$('start').onclick = launch
+$('start').onclick = () => launch()
+$('tour').onclick = () => ($('start').disabled ? toggleTour() : launch(true))
 if (capture || location.hash) launch()
 else
   addEventListener(

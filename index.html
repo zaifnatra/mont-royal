@@ -18,6 +18,8 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23131925' width='32' height='32' rx='8'/%3E%3Cpath fill='none' stroke='%23ff633c' stroke-width='2.5' d='M4 25l9-13 5 7 3-4 7 10M13 4v8M9 8h8'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="tour.css" />
+    <link rel="stylesheet" href="atlas-ui.css" />
   </head>
   <body>
     <picture id="cover">
@@ -40,6 +42,7 @@
       </button>
       <nav>
         <button id="lang">FR</button>
+        <button id="tour" data-icon="play" aria-label="City tour"></button>
         <button id="gallery" data-icon="gallery" aria-label="Gallery"></button>
         <button id="dusk" hidden data-icon="moon" aria-label="Night"></button>
         <button id="sound" data-icon="music" aria-label="Radio 514"></button>
@@ -64,19 +67,38 @@
         <button id="older" data-icon="left" aria-label="Previous photo"></button>
         <button id="newer" data-icon="right" aria-label="Next photo"></button>
         <span id="caption" aria-live="polite"></span>
+        <button id="goPhoto" data-icon="pin"></button>
         <button id="dismiss" data-icon="close" aria-label="Close"></button>
       </div>
     </dialog>
     <section id="player" class="glass" hidden>
       <div class="row">
-        <small>RADIO 514</small><button id="stop" data-icon="close" aria-label="Stop"></button>
+        <small>RADIO 514</small><button id="minimize" data-icon="minus"></button
+        ><button id="stop" data-icon="close" aria-label="Stop"></button>
       </div>
       <select id="tracks" aria-label="Radio 514"></select>
       <div id="embed"></div>
       <a id="listen" target="_blank" rel="noopener" data-fr="Ouvrir dans Spotify ↗">Open in Spotify ↗</a>
     </section>
+    <section hidden id="film">
+      <div id="filmbar" class="row">
+        <div>
+          <small id="sceneTime"></small>
+          <h2 id="sceneName" aria-live="polite"></h2>
+        </div>
+        <div class="row">
+          <button id="rewind" data-icon="left"></button>
+          <button id="pause" data-icon="pause"></button>
+          <button id="forward" data-icon="right"></button>
+          <button id="visit" class="primary">
+            <span data-fr="Explorer">Explore</span><i data-icon="arrow"></i>
+          </button>
+        </div>
+      </div>
+      <div id="timeline"></div>
+    </section>
     <main hidden>
-      <div id="compass"></div>
+      <button id="compass" aria-label="Map"></button>
       <button id="clean" data-icon="clean" aria-label="Hide controls"></button>
       <label id="flight" class="glass row">
         <span data-fr="Vol">Fly</span>

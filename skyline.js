@@ -20,6 +20,19 @@ noise.wrapS = noise.wrapT = T.RepeatWrapping
 noise.magFilter = noise.minFilter = T.LinearFilter
 noise.needsUpdate = true
 
+// Sky, terrain and distant geometry share one horizon palette. x is the eastward bearing.
+const atmosphere = `
+ const vec3 sunDir=vec3(.994,.042,.103);
+ const vec3 moonDir=vec3(.977,.100,.190);
+ float blueHour(){return smoothstep(0.,.58,n)*(1.-smoothstep(.58,1.,n));}
+ vec3 horizon(float x){
+   float warm=smoothstep(-.65,1.,x);
+   vec3 day=mix(vec3(.59,.65,.70),vec3(.88,.755,.65),warm);
+   vec3 dusk=mix(vec3(.34,.39,.50),vec3(.94,.556,.334),warm);
+   vec3 dark=mix(vec3(.077,.092,.123),vec3(.184,.150,.172),warm);
+   return mix(mix(day,dark,n),dusk,blueHour());
+ }
+`
 function shader(vertexShader, fragmentShader) {
   return new T.ShaderMaterial({
     uniforms: { t: time, n: night, noiseMap: { value: noise } },
@@ -49,38 +62,47 @@ const sky = new T.Mesh(
  void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
 `,
     `
+ ${atmosphere}
  uniform sampler2D clouds;
  varying vec3 v;
  void main(){
- vec3 d=normalize(v);
- float y=max(0.,d.y);
- vec2 uv=vec2(atan(d.x,-d.z)/6.2831853+.357+sin(t*.012)*.002,asin(y)/1.5707963);
- vec3 sky=texture2D(clouds,uv).rgb;
- float sun=length(d-normalize(vec3(.995,.042,.103)));
- float glow=exp(-sun*3.);
- vec3 day=pow(sky,vec3(1.32,1.5,1.56))*vec3(1.11,1.01,.98);
- day+=vec3(.115,.06,.012)*glow;
- day=mix(day,vec3(1.,.813,.636),.39*exp(-y*38.));
- day+=vec3(1.,.83,.51)*exp(-sun*48.);
- day=mix(day,vec3(1.,1.,.93),1.-smoothstep(.010,.011,sun));
- vec3 dark=mix(vec3(.31,.225,.33),vec3(.007,.015,.061),smoothstep(-.05,.21,y));
- dark+=sky*.09;
- vec2 st=vec2(atan(d.x,-d.z),asin(d.y))*325.;
+ vec3 d=normalize(v-cameraPosition);
+ float y=max(0.,d.y), az=atan(d.x,-d.z), el=asin(y);
+ vec2 uv=vec2(az/6.2831853+.357,el/1.5707963);
+ vec3 photo=texture2D(clouds,uv).rgb;
+ float luma=dot(photo,vec3(.2126,.7152,.0722));
+ float sun=length(d-sunDir), hot=exp(-sun*3.5);
+ vec3 haze=horizon(d.x);
+ // Preserve the photographed cloud edges while allowing colour to vary by elevation.
+ vec3 scatter=mix(vec3(.55,.59,.65),vec3(.28,.43,.63),1.-exp(-y*2.9));
+ vec3 day=scatter+(luma-.50)*.91+(photo-luma)*mix(.58,.87,hot);
+ day+=hot*vec3(.11,.076,.029)+exp(-sun*39.)*vec3(.22,.16,.09);
+ day=mix(day,vec3(.96,.936,.894),smoothstep(.83,1.26,max(day.r,max(day.g,day.b)))*.76);
+ vec3 twilight=mix(vec3(.59,.36,.51),vec3(.025,.088,.295),1.-exp(-y*8.));
+ twilight+=vec3(.18,.065,.093)*exp(-abs(y-.092)*15.);
+ twilight+=(luma-.50)*mix(.39,.69,hot)+(photo-luma)*.56;
+ twilight+=vec3(.58,.308,.048)*exp(-sun*7.5)*exp(-y*6.);
+ twilight+=vec3(.58,.39,.13)*exp(-sun*39.);
+ vec3 dark=mix(vec3(.081,.086,.123),vec3(.012,.018,.034),1.-exp(-y*9.));
+ dark+=(luma-.50)*vec3(.094,.109,.149);
+ vec2 st=vec2(az,asin(d.y))*290.;
  float star=texture2D(noiseMap,(floor(st)+.5)/256.).r;
- dark+=smoothstep(.976,1.,star)*(1.-smoothstep(.0,.28,length(fract(st)-.5)))*(.68+.32*sin(t*2.+st.x))*smoothstep(.035,.21,y);
- float moon=length(d-normalize(vec3(.99,.101,.192)));
- dark+=.26*exp(-moon*23.)+1.-smoothstep(.011,.0116,moon);
- // Blue hour: a narrow coral afterglow below a cobalt sky.
- float dusk=smoothstep(.05,.58,n)*(1.-smoothstep(.58,.95,n));
- vec3 twilight=mix(vec3(.98,.44,.24),vec3(.46,.34,.56),smoothstep(.0,.095,y));
- twilight=mix(twilight,vec3(.046,.119,.301),smoothstep(.05,.22,y));
- twilight+=.42*(sky-vec3(.55,.51,.58))+.16*glow;
- twilight+=vec3(.30,.115,.019)*exp(-sun*14.);
- vec3 haze=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
- vec3 dome=mix(mix(day,dark,n),twilight,dusk);
- dome+=vec3(.96,.71,.32)*exp(-sun*56.)*dusk;
- dome=mix(dome,vec3(1.,.96,.86),(1.-smoothstep(.007,.008,sun))*(1.-smoothstep(.4,.7,n)));
- gl_FragColor=vec4(mix(haze,dome,smoothstep(-.019,.012,d.y)),1.);
+ vec2 offset=vec2(star,fract(star*29.))*.56+.22;
+ float pin=1.-smoothstep(.027,.23,length(fract(st)-offset));
+ dark+=vec3(.67,.78,1.)*.54*smoothstep(.978,1.,star)*pin*smoothstep(.045,.24,y)*(1.-smoothstep(.52,.75,luma));
+ float moon=length(d-moonDir);
+ dark+=vec3(.29,.34,.43)*exp(-moon*29.);
+ dark+=vec3(.038,.035,.069)*exp(-y*6.);
+ if(moon<.0105){
+   float maria=texture2D(noiseMap,(d.xz-moonDir.xz)*1.7+.3).r;
+   dark=mix(dark,vec3(.78,.80,.81)+.18*maria,1.-smoothstep(.0096,.0105,moon));
+ }
+ vec3 dome=mix(mix(day,dark,n),twilight,blueHour());
+ dome=mix(haze,dome,smoothstep(-.013,.048,d.y));
+ dome=mix(dome,vec3(1.,.974,.91),(1.-smoothstep(.0065,.0085,sun))*(1.-smoothstep(.58,.75,n)));
+ // Sub-LSB dither prevents long gradient contours in the default framebuffer.
+ float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ gl_FragColor=vec4(max(vec3(0.),dome+(grain-.5)/255.),1.);
  }`,
   ),
 )
@@ -143,6 +165,7 @@ void main(){
  gl_Position=projectionMatrix*viewMatrix*q;
 }`,
   `
+${atmosphere}
 varying vec2 uvM,flags;
 varying vec3 tint,pos;
 void main(){
@@ -154,7 +177,7 @@ void main(){
    float rib=fract(atan(pos.z+491.,pos.x-789.)*3.82);
    if(length(pos.xz-vec2(789.,-491.))<7.2 && pos.y> -156.)base*=.84+.16*smoothstep(.02,.2,rib);
  }
- if(k>4.5){
+ if(k>4.5 && k<5.5){
    vec2 grid=abs(fract(uvM*vec2(25.,12.))-.5);
    float metal=max(smoothstep(.32,.43,grid.x),smoothstep(.43,.49,grid.y));
    base*=.32+.51*mix(metal,.37,smoothstep(5.,13.,length(cameraPosition-pos)))+.065*flags.y;
@@ -163,9 +186,15 @@ void main(){
  float chapel=1.-smoothstep(7.,12.,distance(pos.xz,vec2(789.,-491.)));
  bright+=chapel*smoothstep(-171.,-159.,pos.y)*base*vec3(1.,.89,.66);
  if(k>2.5 && k<4.5)bright=base*(k>3.5?.54:1.6);
+ if(k>5.5){
+   // A slow, fictional light sequence on the Jacques-Cartier steelwork.
+   float phase=sin(pos.x*.012-t*.38);
+   bright=mix(vec3(.24,.94,.89),vec3(.68,.38,1.),smoothstep(-.85,.92,phase));
+   bright*=.92+.31*max(0.,cos(pos.x*.072-t*1.5));
+ }
  vec3 col=mix(base,base*vec3(.19,.23,.39)+bright*.86,n);
  float fog=1.-exp(-dist*.000118);
- vec3 haze=mix(vec3(.895,.69,.61),vec3(.19,.17,.335),n);
+ vec3 haze=horizon(pos.x/max(1.,dist));
  col=mix(col,haze,fog*.91);
  gl_FragColor=vec4(col,1.);
 }`,
@@ -209,17 +238,17 @@ function addHorizon() {
     g.setIndex(indices)
     const mat = shader(
       `
-   varying float height;
-   void main(){height=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+   varying vec3 p;
+   void main(){p=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
   `,
       `
-   varying float height;
+   ${atmosphere}
+   varying vec3 p;
    uniform float layer;
    void main(){
-    vec3 day=mix(vec3(.798,.604,.547),vec3(.90,.66,.58),layer);
-    vec3 night=mix(vec3(.097,.10,.19),vec3(.15,.14,.25),layer);
-    vec3 haze=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
-    gl_FragColor=vec4(mix(haze,mix(day,night,n),smoothstep(-980.,-240.,height)),1.);
+    vec3 haze=horizon(p.x/length(p.xz));
+    vec3 ridge=haze*mix(.81,.96,layer)+vec3(-.015,-.005,.010)*(1.-.42*n);
+    gl_FragColor=vec4(mix(haze,ridge,smoothstep(-980.,-240.,p.y)),1.);
    }`,
     )
     mat.uniforms.layer = { value: band / 3 }
@@ -372,6 +401,7 @@ const surface = shader(
 `,
   `
  ${aerial}
+ ${atmosphere}
  uniform sampler2D streets,paths,land;
  varying vec3 p;
  varying float light;
@@ -398,20 +428,30 @@ const surface = shader(
  lawn*=.5+.43*grit+.21*grain+.15*light;
  lawn*=.75+.25*smoothstep(0.,2.,abs(p.x-.72*p.z));
  rock=mix(lawn,rock,smoothstep(40.,64.,dist));
- float shimmer=texture2D(noiseMap,p.xz*vec2(.001,.008)+t*.001).r;
- vec3 river=mix(vec3(.38,.47,.61),vec3(1.,.85,.69),shimmer*.67);
+ vec3 haze=horizon(p.x/max(1.,dist));
  float lots=texture2D(noiseMap,p.xz*.00029).r;
  vec3 suburbs=mix(vec3(.34,.32,.23),vec3(.16,.19,.11),cover.g);
  suburbs=mix(suburbs,vec3(.53,.45,.39),smoothstep(.03,.4,cover.r));
  rock=mix(rock,suburbs*(.36+.55*grain+.5*lots),regional);
- float streak=abs(p.z/max(abs(p.x),1.)-.103);
- float glitter=smoothstep(.46,.91,shimmer)*exp(-streak*12.)*step(0.,p.x);
- river+=glitter*vec3(.61,.33,.12);
- vec3 day=mix(rock,river,water);
- vec3 lit=vec3(1.,.53,.24)*road*(.12+.18*grain);
- lit=mix(lit,vec3(1.,.64,.26)*cover.r*(.45+1.7*pow(lots,4.)),regional);
- vec3 dark=mix(rock*vec3(.13,.18,.31)+lit,vec3(.037,.094,.19)*(.5+shimmer)+glitter*.22,water);
- gl_FragColor=vec4(mix(mix(day,dark,n),mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n),mix(1.-exp(-dist*.000089),1.,smoothstep(17200.,23800.,dist))),1.);
+ vec3 lit=mix(vec3(1.,.62,.34)*road*(.055+.20*grain*grain),
+              vec3(1.,.66,.34)*cover.r*(.28+1.46*pow(lots,4.)),regional);
+ vec3 col=mix(rock,rock*vec3(.108,.138,.203)+lit,n);
+ if(water>.001){
+   vec3 ray=normalize(p-cameraPosition);
+   // Two advected, anisotropic bands approximate reflected sky without a second scene pass.
+   vec2 waves=vec2(dot(p.xz,vec2(.91,.41)),dot(p.xz,vec2(-.41,.91)));
+   float broad=texture2D(noiseMap,waves*vec2(.00071,.0043)+vec2(t*.0015,-t*.0007)).r;
+   float fine=texture2D(noiseMap,waves.yx*vec2(.0046,.0011)+vec2(-t*.0019,t*.0011)).r;
+   float ripple=.64*broad+.36*fine;
+   float fresnel=pow(1.-abs(ray.y),5.);
+   vec3 river=mix(mix(vec3(.115,.22,.257),vec3(.026,.052,.089),n),haze,fresnel*mix(.68,.46,n));
+   float streak=abs(ray.z-mix(sunDir.z,moonDir.z,smoothstep(.58,1.,n)));
+   float glint=exp(-streak*(17.+20.*abs(ray.y)))*step(0.,ray.x)*smoothstep(.51,.93,ripple);
+   river*=.81+.36*ripple;
+   river+=glint*mix(vec3(.52,.38,.205),vec3(.13,.15,.20),n);
+   col=mix(col,river,water);
+ }
+ gl_FragColor=vec4(mix(col,haze,mix(1.-exp(-dist*mix(.000105,.000070,n)),1.,smoothstep(17200.,23800.,dist))),1.);
  }`,
 )
 surface.uniforms.land = { value: loadMap(atlas.region, 'png') }
@@ -489,6 +529,7 @@ const facade = shader(
  }`,
   `
  ${aerial}
+ ${atmosphere}
  varying vec3 p,c;
  varying vec4 v;
  uniform sampler2D facades;
@@ -504,7 +545,9 @@ const facade = shader(
   float floors=max(1.,floor(v.w/mix(3.18,3.87,hospital)+.36));
   vec2 coord=mix(v.xy/vec2(2.25,3.88),vec2(v.x/(2.36+rand*.52+hospital*.78),v.y*floors/v.w),1.-glass);
   vec2 q=fract(coord);
-  float window=step(.14,q.x)*step(.28,q.y)*(1.-roof);
+  vec2 footprint=fwidth(coord);
+  float resolve=1.-smoothstep(.35,1.25,max(footprint.x,footprint.y));
+  float window=mix(.62,step(.14,q.x)*step(.28,q.y),resolve)*(1.-roof);
   float cell=texture2D(noiseMap,(floor(coord)+floor(rand*245.)+.5)/256.).r;
   float floorLight=texture2D(noiseMap,vec2(rand,(floor(coord.y)+.5)/256.)).r;
   float ao=.6+.4*smoothstep(0.,30.,v.y);
@@ -517,16 +560,18 @@ const facade = shader(
   window*=1.-.19*mullion;
   wall=mix(wall,vec3(.69,.675,.63)*(.74+.25*normal.z),marble);
   wall=mix(wall,vec3(.26,.23,.24),spine);
-  vec3 reflection=mix(vec3(.095,.145,.196),vec3(.54,.62,.72),sky)*(.68+.27*normal.z)+vec3(.55,.21,.09)*sun;
-  vec3 reflectedSky=mix(vec3(.38,.49,.67),vec3(.99,.73,.54),smoothstep(.75,.96,sky));
-  reflection+=reflectedSky*sky*sky*(.61*rand+.12)*(.81-.42*normal.z);
-  vec3 ray=reflect(normalize(p-cameraPosition),normal);
+  vec3 view=normalize(p-cameraPosition);
+  vec3 ray=reflect(view,normal);
+  float fresnel=pow(1.-abs(dot(view,normal)),4.);
+  float reflectedSky=smoothstep(-.13,.14,ray.y+.10*sky);
+  vec3 reflection=mix(vec3(.087,.103,.126),vec3(.43,.52,.62),reflectedSky)*(.67+.29*fresnel);
+  reflection+=vec3(.29,.18,.105)*sun*(.32+.68*fresnel);
   float panesAcross=texture2D(noiseMap,vec2((floor(coord.x)+.5)/256.,rand)).r;
   float skylineEdge=texture2D(noiseMap,vec2(floor(ray.z*35.)/256.,rand)).r;
   float reflectedTower=1.-smoothstep(-.02,.004,ray.y+.12-.155*skylineEdge);
   reflection*=1.-.49*reflectedTower;
   reflection+=.064*cell+.025*floorLight+.062*panesAcross;
-  float shine=pow(max(0.,dot(ray,normalize(vec3(.995,.042,.103)))),96.);
+  float shine=pow(max(0.,dot(ray,sunDir)),96.);
   reflection+=vec3(1.,.57,.21)*shine*(.23+.53*panesAcross);
   reflection+=vec3(.061,.052,.037)*smoothstep(.7,.96,sky)*step(.6,panesAcross);
   reflection=mix(reflection,reflection*vec3(.53,.66,.72),style);
@@ -534,7 +579,7 @@ const facade = shader(
   float band=step(.94,fract(v.y/38.));
   reflection*=1.-.46*band*style;
   vec3 day=mix(wall,mix(wall*.49,reflection,glass),window);
-  day+=glass*.07*step(.89,q.y);
+  day+=glass*.047*mix(.11,step(.89,q.y),resolve);
   day=mix(day,vec3(.7,.68,.64),mullion*marble*.62);
   day*=1.-.33*spine*step(.87,fract(v.y/49.));
   // Limestone lintels, tall sash windows, balcony rails and a projecting cornice.
@@ -631,9 +676,10 @@ const facade = shader(
   float office=step(.78, floorLight)*glass;
   float room=smoothstep(.61,.94,.64*cell+.36*floorLight+.17*office)*window;
   float edge=step(top,1.3)*step(86.,v.w)*glass*(1.-roof);
-  float blue=smoothstep(.1,.58,n)*(1.-smoothstep(.58,1.,n));
-  vec3 light=mix(vec3(1.,.63,.28),vec3(.69,.89,1.),step(.7,rand));
-  vec3 dark=wall*vec3(.12,.17,.3)+room*light;
+  float blue=blueHour();
+  vec3 light=mix(vec3(1.,.67,.36),vec3(.72,.84,1.),smoothstep(.51,.87,.65*rand+.35*floorLight));
+  float interior=(.46+.54*cell)*mix(.8,.56+.44*smoothstep(.29,.56,q.y),resolve);
+  vec3 dark=day*ao*vec3(.167,.196,.258)+room*light*interior*(1.-roof);
   dark+=glass*vec3(.035,.045,.081)*sky;
   dark+=hospital*house*vec3(.34,.23,.135)*smoothstep(.3,.95,v.y/v.w);
   dark+=marble*mullion*vec3(.65,.41,.19)*sky;
@@ -641,11 +687,10 @@ const facade = shader(
   dark+=edge*mix(vec3(.35,.58,.8),vec3(.99,.65,.24),style)*step(.4,rand);
   dark+=vec3(.079,.055,.021)*room*office;
   vec3 col=mix(day*ao,dark,n);
-  col+=blue*(day*ao*vec3(-.19,-.08,.19)+room*light*.55);
-  col+=glass*window*blue*sky*mix(vec3(.11,.09,.19),vec3(.35,.143,.066),shine);
-  vec3 fog=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
-  fog+=blue*vec3(.038,-.036,.075);
-  gl_FragColor=vec4(mix(col,fog,mix(1.-exp(-dist*.000089),1.,smoothstep(17200.,23800.,dist))),1.);
+  col+=blue*(day*ao*vec3(-.096,-.037,.11)+room*light*interior*.24);
+  col+=glass*window*blue*sky*mix(vec3(.058,.069,.109),vec3(.24,.133,.083),shine);
+  vec3 fog=horizon(p.x/max(1.,dist));
+  gl_FragColor=vec4(mix(col,fog,mix(1.-exp(-dist*mix(.000105,.000070,n)),1.,smoothstep(17200.,23800.,dist))),1.);
  }`,
 )
 facade.side = T.DoubleSide
@@ -771,6 +816,7 @@ const distantWalls = shader(
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
   }`,
   `
+  ${atmosphere}
   varying vec3 p;
   varying float exposure,seed;
   void main(){
@@ -779,8 +825,8 @@ const distantWalls = shader(
     vec3 night=day*vec3(.12,.15,.28);
     float lit=texture2D(noiseMap,vec2(p.x+p.z,p.y)/720.).r;
     night+=vec3(.94,.62,.26)*smoothstep(.79,.96,lit)*step(.54,seed);
-    vec3 haze=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
-    gl_FragColor=vec4(mix(mix(day,night,n),haze,1.-exp(-dist*.000089)),1.);
+    vec3 haze=horizon(p.x/max(1.,dist));
+    gl_FragColor=vec4(mix(mix(day,night,n),haze,1.-exp(-dist*mix(.000105,.000070,n))),1.);
   }`,
 )
 // Spatial batches keep long strips running away from the camera out of the frustum.
@@ -959,21 +1005,106 @@ for (const s of [-1, 1]) {
 }
 bar([1394, -9, 1304], [1394, 23, 1304], 1.35, 0xc4c6c7)
 part(ball, 1394, 23, 1304, 2, 2, 2, 0xff5633, 3)
-// Main span of the Jacques-Cartier Bridge, from the Montréal approach to Île Sainte-Hélène.
-function bridge(j, h = 0) {
-  return [2700 + j * 46, -177 + h, -1840 + j * 17.7]
-}
-for (let j = 0; j < 29; j++) {
-  const a = bridge(j),
-    b = bridge(j + 1)
-  bar(a, b, 13, 0x405a63)
-  bar(bridge(j, 8), bridge(j + 1, 8), 2.5, 0xfeba73, 3)
-  if (j % 3 === 0) bar(a, bridge(j, -65), 11, 0x737076)
-  const top = (k) => 10 + Math.max(0, 58 - 13 * Math.min(Math.abs(k - 12), Math.abs(k - 18)))
-  if (j >= 8 && j < 22) {
-    bar(bridge(j, top(j)), bridge(j + 1, top(j + 1)), 4, 0x40989a, 3)
-    bar(bridge(j, 9), bridge(j, top(j)), 3, 0x509998, 3)
-    bar(bridge(j, 9), bridge(j + 1, top(j + 1)), 3, 0x579991, 3)
+// Jacques-Cartier: paired cantilevers on masonry piers, with a suspended center span.
+{
+  const step = Math.hypot(46, 17.7),
+    bearing = Math.atan2(46, 17.7)
+  const steel = 0x416e72,
+    chord = 0x478e9a,
+    web = 0x437e8b,
+    stone = 0x817a71
+  function bridge(j, h = 0, side = 0) {
+    return [2700 + j * 46 - (side * 17.7) / step, -177 + h, -1840 + j * 17.7 + (side * 46) / step]
+  }
+  const slab = (a, b, h, width, depth, color) =>
+    part(cube, ...bridge((a + b) / 2, h), width, depth, (b - a) * step, color, 0, bearing)
+  slab(0, 29, 5.2, 24, 2.6, 0x3c4148) // 73.5 m ASL, as in traffic.js.
+  for (let j = 0; j < 29; j++) {
+    bar(bridge(j, 8), bridge(j + 1, 8), 2.5, 0xfeba73, 3)
+    for (const s of [-1, 1]) {
+      bar(bridge(j, 8, s * 11.9), bridge(j + 1, 8, s * 11.9), 0.65, steel)
+      bar(bridge(j, 3.7, s * 10.8), bridge(j + 1, 3.7, s * 10.8), 1.3, steel)
+      for (let k = 0; k < 4; k++) {
+        const a = j + k / 4,
+          b = a + 0.25,
+          side = s * 9.4
+        bar(bridge(a, k % 2 ? -5 : 3.7, side), bridge(b, k % 2 ? 3.7 : -5, side), 0.72, steel)
+      }
+    }
+  }
+  for (const s of [-9.4, 9.4]) bar(bridge(0, -5, s), bridge(29, -5, s), 1.2, steel)
+
+  // The 334 m opening between the two main piers has a shallow, nearly level center chord.
+  const peaks = [11.8, 11.8 + 334 / step],
+    ends = [8, peaks[1] + 3.8]
+  const nodes = []
+  function panels(a, b, count, height) {
+    for (let i = nodes.length ? 1 : 0; i <= count; i++) {
+      const t = i / count
+      nodes.push([a + (b - a) * t, height(t)])
+    }
+  }
+  const rise = (t) => 15 + 45 * t ** 1.45
+  const inner = (t) => 23 + 37 * t ** 1.8
+  const center = (peaks[0] + peaks[1]) / 2
+  panels(ends[0], peaks[0], 10, rise)
+  panels(peaks[0], center - 1.1, 7, (t) => inner(1 - t))
+  panels(center - 1.1, center + 1.1, 7, () => 23)
+  panels(center + 1.1, peaks[1], 7, inner)
+  panels(peaks[1], ends[1], 10, (t) => rise(1 - t))
+  for (const [i, [j, h]] of nodes.entries()) {
+    const next = nodes[i + 1],
+      tower = peaks.some((p) => Math.abs(p - j) < 0.001)
+    for (const s of [-9.4, 9.4]) {
+      bar(bridge(j, 3.7, s), bridge(j, h, s), tower ? 2.4 : 1.05, web, 6)
+      if (!next) continue
+      const [k, y] = next
+      bar(bridge(j, h, s), bridge(k, y, s), 1.6, chord, 6)
+      const rising = h < y || (h === y && i % 2 === 0)
+      bar(bridge(j, rising ? 3.7 : h, s), bridge(k, rising ? y : 3.7, s), 1.25, web, 6)
+      if (Math.max(h, y) > 31)
+        bar(bridge(j, rising ? h : 3.7, s), bridge(k, rising ? 3.7 : y, s), 0.85, web, 6)
+    }
+    bar(bridge(j, h, -9.4), bridge(j, h, 9.4), 1.1, steel)
+    bar(bridge(j, -5, -9.4), bridge(j, -5, 9.4), 1.05, steel)
+    if (next) {
+      const s = i % 2 ? -9.4 : 9.4
+      bar(bridge(j, h, s), bridge(next[0], next[1], -s), 0.78, steel)
+    }
+    if (tower) {
+      bar(bridge(j, 14, -9.4), bridge(j, h, 9.4), 1.3, web, 6)
+      bar(bridge(j, 14, 9.4), bridge(j, h, -9.4), 1.3, web, 6)
+      for (const s of [-9.4, 9.4]) part(cone, ...bridge(j, h + 2.8, s), 2.6, 5.6, 2.6, chord, 6)
+    }
+  }
+
+  const shaft = new T.CylinderGeometry(0.75, 1, 1, 4, 1, false, Math.PI / 4)
+  const pier = (j, width, length) => {
+    const [x, y, z] = bridge(j)
+    const base = Math.min(-45, ground(x, z) - y - 2)
+    part(
+      shaft,
+      ...bridge(j, (base - 8) / 2),
+      width * Math.SQRT2,
+      -8 - base,
+      length * Math.SQRT2,
+      stone,
+      0,
+      bearing,
+    )
+    part(cube, ...bridge(j, -9), width * 0.9, 2, length * 0.9, 0x9a9085, 0, bearing)
+    part(cube, ...bridge(j, -6.8), 22, 2.4, length * 0.83, stone, 0, bearing)
+    part(cube, ...bridge(j, base + 4), width * 1.04, 8, length * 1.04, 0x686765, 0, bearing)
+  }
+  for (const j of peaks) pier(j, 24, 14)
+  for (const j of ends) pier(j, 22, 11)
+  for (const j of [0, 2, 4, 6, 24.5, 26.7, 28.6]) {
+    for (const s of [-8, 8]) {
+      const [x, , z] = bridge(j, 0, s)
+      bar([x, Math.min(-222, ground(x, z) - 2), z], bridge(j, -5, s), 3.8, stone)
+      bar(bridge(j, -24, -s), bridge(j, -6, s), 1.3, steel)
+    }
+    part(cube, ...bridge(j, -6), 22, 3.3, 5, stone, 0, bearing)
   }
 }
 // River crossings: simplified OSM centre lines and estimated deck levels in metres ASL.
@@ -1063,17 +1194,52 @@ for (const side of [-1, 1]) {
       )
     }
 }
-for (let j = 0; j < 42; j++) {
-  const pt = (k) => [
-    3070 + 14 * Math.cos((k * tau) / 42),
-    -202 + 29 * Math.sin((k * tau) / 42),
-    12 + 25 * Math.cos((k * tau) / 42),
-  ]
-  bar(pt(j), pt(j + 1), 1.65, 0xffecd2, 3)
-  part(ball, ...pt(j), 2.4, 2.4, 2.4, 0xff7745, 3)
-  if (j % 3 === 0) bar([3070, -202, 12], pt(j), 0.65, 0xffe9dc)
+// La Grande Roue: rotate the two rims around the axle, keeping the cabins upright.
+flush()
+const wheel = new T.Group(),
+  rimGroup = new T.Group(),
+  cabins = new T.Group()
+wheel.position.set(3070, -202, 12)
+wheel.rotation.y = -Math.atan2(25, 14)
+scene.add(wheel)
+wheel.add(rimGroup, cabins)
+const rimPoint = (a, z, r = 28) => [r * Math.cos(a), r * Math.sin(a), z]
+for (const side of [-1, 1]) {
+  for (let j = 0; j < 42; j++) {
+    const a = (j * tau) / 42,
+      b = ((j + 1) * tau) / 42,
+      z = side * 1.7
+    bar(rimPoint(a, z), rimPoint(b, z), 0.48, 0xffefd7, 3)
+    bar(rimPoint(a, z, 26.7), rimPoint(b, z, 26.7), 0.27, 0xffeedd, 3)
+    bar(rimPoint(a, z), rimPoint(b, z, 26.7), 0.19, 0xffecd2)
+    if (j % 3 === 0) bar([0, 0, z], rimPoint(a, z), 0.28, 0xf7ebde, 4)
+    if (side === 1) bar(rimPoint(a, z), rimPoint(a, -z), 0.2, 0xffeedd)
+  }
 }
-for (let s of [-1, 1]) bar([3070, -202, 12], [3070 + s * 6, -234, 12 + s * 10], 2.4, 0xffe9dc)
+flush(rimGroup)
+for (let i = 0; i < 42; i++) {
+  const a = (i * tau) / 42
+  part(cube, ...rimPoint(a, 0), 2.4, 2.2, 3.2, 0xffd597, 3)
+}
+flush(cabins)
+for (const s of [-1, 1]) {
+  for (const d of [-1, 1]) bar([0, 0, s * 2.5], [d * 12, -32, s * 6], 1.1, 0xffeee0, 4)
+  bar([-12, -32, s * 6], [12, -32, s * 6], 1.7, 0xffe6cb, 3)
+}
+part(cube, 0, -32.5, 0, 30, 1.8, 15, 0x55444a)
+part(ball, 0, 0, 0, 3, 3, 7, 0xffb76a, 3)
+flush(wheel)
+function turnWheel(t) {
+  const spin = (t * tau) / 300
+  rimGroup.rotation.z = spin
+  const mesh = cabins.children[0]
+  for (let i = 0; i < mesh.count; i++) {
+    const a = (i * tau) / 42 + spin
+    matrix.makeScale(2.4, 2.2, 3.2).setPosition(28 * Math.cos(a), 28 * Math.sin(a) - 0.8, 0)
+    mesh.setMatrixAt(i, matrix)
+  }
+  mesh.instanceMatrix.needsUpdate = true
+}
 part(new T.SphereGeometry(0.5, 28, 16), 2834, -187, -5453, 234, 77, 270, 0xe7e2dc, 4)
 for (let j = 0; j < 34; j++) {
   const a = (j * tau) / 34
@@ -1251,28 +1417,201 @@ function neighbourhoods() {
 }
 neighbourhoods()
 const domeBase = ground(-2237, 1883)
-for (let i = 0; i < 32; i++) {
-  const a = (i * tau) / 32
-  const x = -2237 + 22 * Math.sin(a),
-    z = 1883 + 22 * Math.cos(a)
-  part(cube, x, domeBase + 51, z, 1.7, 16, 1, 0x343443, 0, a)
-  for (let j = 0; j < 6; j++) {
-    const pt = (k) => [
-      -2237 + 21.3 * Math.sin(a) * Math.cos((k * pi) / 12),
-      domeBase + 63 + 29 * Math.sin((k * pi) / 12),
-      1883 + 21.3 * Math.cos(a) * Math.cos((k * pi) / 12),
-    ]
-    bar(pt(j), pt(j + 1), 0.48, 0x37544d)
+{
+  // Local +Z follows the basilica axis downhill toward the entrance.
+  const bearing = -2.17,
+    c = Math.cos(bearing),
+    s = Math.sin(bearing)
+  const world = (x, y, z) => [-2237 + c * x + s * z, domeBase + y, 1883 - s * x + c * z]
+  const set = (shape, x, y, z, w, h, d, color, angle = 0, kind = 0) =>
+    part(shape, ...world(x, y, z), w, h, d, color, kind, bearing + angle)
+  const stone = 0xc4beb0,
+    ashlar = 0xb8b0a1,
+    trim = 0xded3bd,
+    reveal = 0x968a78,
+    glass = 0x3e494b,
+    roof = 0x6e625d,
+    copper = 0x5b8272
+  const box = (x, y, z, w, h, d, color = stone, angle = 0) => set(cube, x, y, z, w, h, d, color, angle)
+  const octagon = new T.CylinderGeometry(0.5, 0.5, 1, 8, 1, false, pi / 8)
+  const column = new T.CylinderGeometry(0.44, 0.5, 1, 12)
+  const triangle = new T.Shape().moveTo(-0.5, 0).lineTo(0.5, 0).lineTo(0, 1).closePath()
+  const gable = new T.ExtrudeGeometry(triangle, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5)
+  const opening = new T.Shape()
+    .moveTo(-0.5, 0)
+    .lineTo(0.5, 0)
+    .lineTo(0.5, 0.66)
+    .absellipse(0, 0.66, 0.5, 0.34, 0, pi)
+    .closePath()
+  const arch = new T.ShapeGeometry(opening, 8)
+  const lunette = new T.ShapeGeometry(new T.Shape().absellipse(0, 0, 0.5, 1, 0, pi).closePath(), 12)
+  function window(x, y, z, w, h, angle, shape = arch, bars = 1) {
+    const dx = Math.sin(angle),
+      dz = Math.cos(angle)
+    set(shape, x, y - 0.4, z, w + 0.9, h + 0.9, 1, trim, angle)
+    set(shape, x + dx * 0.09, y, z + dz * 0.09, w, h, 1, glass, angle)
+    box(x + dx * 0.14, y - 0.16, z + dz * 0.14, w + 1.2, 0.35, 0.7, trim, angle)
+    for (let i = 1; i <= bars; i++) {
+      const offset = w * (i / (bars + 1) - 0.5)
+      box(
+        x + dx * 0.16 + dz * offset,
+        y + h * 0.41,
+        z + dz * 0.16 - dx * offset,
+        0.19,
+        h * 0.82,
+        0.18,
+        ashlar,
+        angle,
+      )
+    }
   }
+  function masonry(x, z, w, d, bottom, top) {
+    box(x, (top + bottom) / 2, z, w, top - bottom, d)
+    for (let y = bottom + 2.1; y < top - 1; y += 2.1) box(x, y, z, w + 0.05, 0.11, d + 0.05, ashlar)
+    for (const [dy, lip, h, color] of [
+      [-1.25, 0.5, 0.65, reveal],
+      [-0.48, 2.1, 0.9, trim],
+      [0.2, 1.4, 0.44, ashlar],
+    ])
+      box(x, top + dy, z, w + lip, h, d + lip, color)
+  }
+  function pitched(x, y, z, w, rise, length, angle) {
+    set(gable, x, y, z, w, rise, length, stone, angle)
+    // Roof planes and a ridge cap over the stone gable.
+    const half = w / 2 + 0.55,
+      pitch = Math.atan2(rise, half)
+    for (const side of [-1, 1]) {
+      const offset = (side * half) / 2
+      const rotation = new T.Quaternion()
+        .setFromAxisAngle(new T.Vector3(0, 1, 0), bearing + angle)
+        .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), -side * pitch))
+      const slope = Math.hypot(half, rise)
+      const px = x + offset * Math.cos(angle),
+        pz = z - offset * Math.sin(angle)
+      part(cube, ...world(px, y + rise / 2, pz), slope + 0.35, 0.52, length + 1.5, roof, 0, rotation)
+      for (let seam = 2 - length / 2; seam < length / 2; seam += 2.6)
+        part(
+          cube,
+          ...world(px + seam * Math.sin(angle), y + rise / 2 + 0.29, pz + seam * Math.cos(angle)),
+          slope,
+          0.24,
+          0.17,
+          0x887970,
+          0,
+          rotation,
+        )
+    }
+    box(x, y + rise, z, 0.7, 0.65, length + 1.5, roof, angle)
+  }
+
+  // Crypt and terrace, nave and side aisles, and the projecting transepts.
+  masonry(0, 28, 63, 58, -7, 10)
+  masonry(0, 13, 47, 61, 8, 29)
+  masonry(0, 14, 33, 57, 27, 43)
+  pitched(0, 43, 14, 34, 7, 59, 0)
+  masonry(0, 0, 62, 30, 5, 38)
+  pitched(0, 38, 0, 30.5, 7.5, 62, pi / 2)
+  masonry(0, -22, 36, 26, 1, 34)
+  pitched(0, 34, -23, 37, 7, 28, 0)
+  for (const side of [-1, 1]) {
+    const angle = (side * pi) / 2
+    for (const z of [19, 28, 37]) {
+      window(side * 23.6, 17, z, 2.2, 7.3, angle)
+      window(side * 16.6, 32, z, 2.1, 7.4, angle)
+      box(side * 23.7, 19.1, z + 4.3, 1.7, 18, 1.2, ashlar)
+    }
+    for (const z of [-13.4, 13.4]) {
+      box(side * 31, 22, z, 2.5, 31, 2.6, ashlar)
+      box(side * 31, 37.2, z, 3.2, 0.8, 3.35, trim)
+    }
+    for (let z = -12; z <= 12; z += 1.6) box(side * 31.1, 37.3, z, 0.9, 0.56, 0.58, trim)
+    window(side * 31.15, 25.5, 0, 14, 9.2, angle, lunette, 3)
+    box(side * 31.2, 24.4, 0, 1.2, 0.85, 23.4, trim)
+    box(side * 31.16, 19.5, 0, 0.72, 0.58, 25.6, ashlar)
+    for (const z of [-8, 0, 8]) window(side * 31.1, 10.5, z, 2.7, 6, angle)
+    for (const z of [-28, -20]) window(side * 18.1, 17, z, 2.3, 9.5, angle)
+  }
+  window(0, 23.4, -35.12, 13.8, 8.6, pi, lunette, 3)
+  for (const x of [-13, -6.5, 0, 6.5, 13]) window(x, 11, -35.1, 2.4, 6.8, pi)
+
+  // Renaissance entrance: triangular pediment, lunette and four-column porch.
+  masonry(0, 43, 31, 6, 9, 47.4)
+  pitched(0, 47.4, 43, 32, 6.7, 7.2, 0)
+  window(0, 32.2, 46.14, 16.4, 10.4, 0, lunette, 3)
+  box(0, 30.65, 47.2, 23, 1.3, 3.6, trim)
+  box(0, 29.54, 47.1, 21.7, 0.9, 3, ashlar)
+  for (const x of [-8.8, -3, 3, 8.8]) {
+    set(column, x, 20.9, 48.5, 1.65, 15.8, 1.65, trim)
+    box(x, 28.2, 48.5, 2.2, 0.75, 2.2, trim)
+    box(x, 13.2, 48.5, 2.3, 0.68, 2.3, ashlar)
+  }
+  for (const x of [-6, 0, 6]) window(x, 13.3, 46.15, 3.2, 6.7, 0)
+  for (const x of [-18.7, 18.7]) {
+    set(octagon, x, 34, 36, 8.9, 21, 8.9, stone)
+    set(octagon, x, 44.55, 36, 9.7, 1.1, 9.7, trim)
+    set(cone, x, 49.35, 36, 9.6, 9, 9.6, 0x856759, pi / 8)
+    for (const side of [-1, 1]) window(x + side * 4.17, 36.5, 36, 1.55, 4.6, (side * pi) / 2)
+    window(x, 36.5, 40.17, 1.55, 4.6, 0)
+  }
+  for (const x of [-21, -10.5, 0, 10.5, 21]) window(x, -5, 57.1, 4.4, 12.5, 0)
+  for (let i = 0; i < 9; i++) box(0, 10.15 + i * 0.32, 54 - i * 0.55, 24, 0.58, 1.15, trim)
+
+  // Octagonal limestone drum: three arched lights per face, between corner piers.
+  set(octagon, 0, 49.7, 0, 45, 25, 45, stone)
+  for (const [y, d, h, color] of [
+    [44.4, 45.8, 0.8, reveal],
+    [45.2, 47, 1, trim],
+    [59.4, 46.4, 0.7, ashlar],
+    [61, 47.5, 1.3, trim],
+    [62.4, 46, 1.25, stone],
+  ])
+    set(octagon, 0, y, 0, d, h, d, color)
+  for (let i = 0; i < 8; i++) {
+    const a = (i * pi) / 4,
+      dx = Math.sin(a),
+      dz = Math.cos(a)
+    for (const u of [-5.15, 0, 5.15]) window(dx * 20.85 + dz * u, 46.1, dz * 20.85 - dx * u, 2.7, 11.7, a)
+    for (let j = -4; j <= 4; j++) {
+      const u = j * 1.72
+      box(dx * 21.55 + dz * u, 61.7, dz * 21.55 - dx * u, 0.64, 1.7, 0.85, trim, a)
+    }
+    const corner = a + pi / 8
+    box(22.15 * Math.sin(corner), 53.8, 22.15 * Math.cos(corner), 1.55, 18.5, 1.7, trim, corner)
+  }
+
+  // Curve eight broad copper panels from the octagonal springline to the lantern.
+  const shell = new T.SphereGeometry(1, 64, 20, 0, tau, 0, pi / 2)
+  const vertices = shell.attributes.position
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i),
+      y = vertices.getY(i),
+      z = vertices.getZ(i)
+    const a = Math.atan2(x, z),
+      face = a - (Math.round(a / (pi / 4)) * pi) / 4
+    const oct = 1 - (1 - Math.cos(pi / 8) / Math.cos(face)) * (1 - y)
+    vertices.setXYZ(i, x * oct, y, z * oct)
+  }
+  shell.computeVertexNormals()
+  set(shell, 0, 62.6, 0, 22.3, 29.4, 22.3, copper, 0, 4)
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * pi) / 4
+    const rib = (j) => {
+      const t = (j * pi) / 32,
+        r = 22.48 * Math.cos(t)
+      return world(r * Math.sin(a), 62.6 + 29.4 * Math.sin(t), r * Math.cos(a))
+    }
+    for (let j = 0; j < 15; j++) bar(rib(j), rib(j + 1), 0.48, 0x45695d)
+  }
+  set(octagon, 0, 91.8, 0, 7.3, 1.3, 7.3, 0x496455)
+  set(octagon, 0, 93.8, 0, 6.1, 3.2, 6.1, glass)
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * pi) / 4
+    box(2.92 * Math.sin(a), 93.8, 2.92 * Math.cos(a), 0.5, 3.2, 0.54, trim, a)
+  }
+  set(cone, 0, 96.5, 0, 7.6, 4.6, 7.6, 0x546a58, pi / 8)
+  bar(world(-1.65, 101.2, 0), world(1.65, 101.2, 0), 0.55, 0xffd884, 3)
+  bar([-2237, domeBase + 97, 1883], [-2237, domeBase + 103, 1883], 0.65, 0xffd884, 3)
 }
-for (const level of [39, 59, 63])
-  part(new T.CylinderGeometry(0.5, 0.5, 1, 32), -2237, domeBase + level, 1883, 48, 1.8, 48, 0x9a8879)
-for (let i = -4; i <= 4; i++) part(cube, -2206, domeBase + 22, 1883 + i * 8, 1, 23, 3.8, 0x67615e)
-part(cube, -2237, domeBase + 19, 1883, 62, 38, 86, 0xcdbaa6)
-part(new T.CylinderGeometry(0.49, 0.5, 1, 28), -2237, domeBase + 49, 1883, 44, 30, 44, 0xc8b8a2)
-part(new T.SphereGeometry(0.5, 24, 18), -2237, domeBase + 63, 1883, 42, 58, 42, 0x477973, 4)
-part(cone, -2237, domeBase + 92, 1883, 9, 14, 9, 0x3b6b69)
-bar([-2237, domeBase + 97, 1883], [-2237, domeBase + 103, 1883], 1, 0xffd884, 3)
 site(
   'Place Ville Marie',
   1506,
@@ -1723,17 +2062,24 @@ beams.position.set(1506, pvm + 4, 806)
 scene.add(beams)
 const beamMaterial = shader(
   `
- varying float edge,falloff;
+ varying vec3 eyePos,beamNormal;
+ varying float falloff;
  void main(){
    vec4 eye=modelViewMatrix*vec4(position,1.);
-   edge=abs(dot(normalize(eye.xyz),normalize(normalMatrix*normal)));
+   eyePos=eye.xyz;
+   beamNormal=normalMatrix*normal;
    falloff=1.-uv.y;
    gl_Position=projectionMatrix*eye;
  }
 `,
   `
- varying float edge,falloff;
- void main(){gl_FragColor=vec4(.75,.86,1.,smoothstep(.38,.94,n)*pow(falloff,2.)*.42*smoothstep(.0,.71,edge));}
+ varying vec3 eyePos,beamNormal;
+ varying float falloff;
+ void main(){
+   float chord=abs(dot(normalize(eyePos),normalize(beamNormal)));
+   float opacity=smoothstep(.38,.94,n)*pow(falloff,1.75)*.23*smoothstep(.035,.89,chord);
+   gl_FragColor=vec4(.72,.83,1.,opacity);
+ }
 `,
 )
 beamMaterial.transparent = true
@@ -1746,39 +2092,70 @@ for (let i = 0; i < 4; i++) {
   g.rotateY((i * pi) / 2)
   beams.add(new T.Mesh(g, beamMaterial))
 }
-const sparks = []
-for (let i = 0; i < 3; i++) {
-  const geo = new T.BufferGeometry(),
-    p = []
-  for (let j = 0; j < 144; j++) {
-    const a = rand() * tau,
-      r = rand() ** 0.34 * 230
-    for (let k = 0; k < 6; k++)
-      p.push(r * Math.cos(a) * (1 - k * 0.037), r * Math.sin(a) * (1 - k * 0.037), rand() * 3)
+// Summer nights over Île Sainte-Hélène. Each spark carries its own trail
+// samples; the GPU expands them with drag and gravity in a single draw.
+function summerLights() {
+  const g = new T.BufferGeometry(),
+    centres = [],
+    directions = [],
+    trails = []
+  for (let i = 0; i < 6; i++) {
+    const offset = [-171, 132, -44, 238, -221, 41][i]
+    for (let j = 0; j < 126; j++) {
+      const a = rand() * tau,
+        z = rand() * 2 - 1,
+        r = Math.sqrt(1 - z * z)
+      const size = (58 + 9 * i) * (0.35 + 0.65 * rand() ** 0.35)
+      const sparkle = rand()
+      for (let k = 0; k < 15; k++) {
+        centres.push(3930 + offset * 0.37, [-25, 38, 81, 7, 23, 15][i], -1820 + offset * 0.93)
+        directions.push(r * Math.sin(a) * size, z * size, r * Math.cos(a) * size)
+        trails.push(i, k / 14, sparkle)
+      }
+    }
   }
-  geo.setAttribute('position', new T.Float32BufferAttribute(p, 3))
-  const particles = new T.Points(
-    geo,
-    new T.PointsMaterial({
-      size: 10,
-      transparent: true,
-      depthWrite: false,
-      color: [0xff7247, 0x6eeaff, 0xffcc71][i],
-      blending: T.AdditiveBlending,
-    }),
+  g.setAttribute('position', new T.Float32BufferAttribute(centres, 3))
+  g.setAttribute('drift', new T.Float32BufferAttribute(directions, 3))
+  g.setAttribute('trail', new T.Float32BufferAttribute(trails, 3))
+  g.computeBoundingSphere()
+  g.boundingSphere.radius += 180
+  const mat = shader(
+    `
+    attribute vec3 drift,trail;
+    uniform float t;
+    varying vec4 glow;
+    void main(){
+      float i=trail.x, delay=trail.y, seed=trail.z;
+      float age=mod(t+8.4-i*1.4,8.4)-delay*.36;
+      float life=2.15+seed*1.25;
+      float phase=max(age,0.);
+      vec3 p=position+drift*(1.-exp(-phase*1.85));
+      p.y-=8.*phase*phase;
+      vec4 eye=modelViewMatrix*vec4(p,1.);
+      gl_Position=projectionMatrix*eye;
+      float fade=step(0.,age)*(1.-smoothstep(.33,life,age))*(1.-delay);
+      vec3 hue=mod(i,3.)<.5?vec3(1.,.23,.12):mod(i,3.)<1.5?vec3(.27,.73,1.):vec3(1.,.62,.23);
+      glow=vec4(mix(hue,vec3(1.,.95,.82),.55*exp(-phase*2.)+.24*fade),fade*(.8+.2*sin(seed*220.+t*18.)));
+      gl_PointSize=clamp(2600.*projectionMatrix[1][1]/-eye.z,2.,14.)*(1.-.5*delay);
+    }`,
+    `
+    varying vec4 glow;
+    void main(){
+      float d=length(gl_PointCoord-.5);
+      gl_FragColor=vec4(glow.rgb,glow.a*(exp(-14.*d)+.16*exp(-6.*d))*smoothstep(.56,.86,n));
+    }`,
   )
-  scene.add(particles)
-  sparks.push(particles)
+  mat.transparent = true
+  mat.depthWrite = false
+  mat.blending = T.AdditiveBlending
+  const points = new T.Points(g, mat)
+  scene.add(points)
+  return points
 }
+const sparks = summerLights()
 function lights(t) {
+  turnWheel(t)
   lampsAlongRoads.visible = night.value > 0.01
   beams.rotation.y = t * 0.23
-  sparks.forEach((s, i) => {
-    const phase = (t * 0.21 + i * 0.31) % 1
-    s.visible = night.value > 0.05 && phase < 0.58
-    s.scale.setScalar(1 - Math.exp(-6 * phase))
-    s.position.set(3900, 150 + 105 * i - 670 * phase * phase, -2010 + i * 370)
-    s.rotation.y = 1.12
-    s.material.opacity = night.value * (1 - phase / 0.58)
-  })
+  sparks.visible = night.value > 0.56
 }

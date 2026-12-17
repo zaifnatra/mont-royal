@@ -59,7 +59,17 @@ function initRadio() {
     tracks.selectedIndex = (tracks.selectedIndex + 1) % playlist.length
     update(true)
   }
-  $('play').onclick = $('sound').onclick = () => update($('player').hidden)
+  $('play').onclick = $('sound').onclick = () => {
+    if ($('player').hidden && (playing || $('embed').childElementCount)) {
+      $('player').hidden = false
+      $('sound').setAttribute('aria-expanded', 'true')
+    } else update($('player').hidden)
+  }
+  $('minimize').onclick = () => {
+    $('player').hidden = true
+    $('sound').setAttribute('aria-expanded', 'false')
+    $('sound').focus()
+  }
   $('stop').onclick = () => update(false)
   update(false)
 }

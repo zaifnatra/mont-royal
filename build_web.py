@@ -33,7 +33,20 @@ def external(match):
         ext = "webp"
     path = assets / f"{name}-{hashlib.sha256(raw).hexdigest()[:12]}.{ext}"
     path.write_bytes(raw)
-    return f"{name}:'{path.relative_to(out).as_posix()}'"
+    url = path.relative_to(out).as_posix()
+    # Three RGBA 4096² masks take ~256 MiB with mipmaps. Keep the building
+    # geometry and aerial photos intact on phones; downsample just the masks.
+    if ext == "png":
+        mask = Image.open(io.BytesIO(raw))
+        if mask.width == 4096:
+            small = mask.resize((2048, 2048), Image.Resampling.BOX)
+            buf = io.BytesIO()
+            small.save(buf, "WEBP", lossless=True, method=4)
+            data = buf.getvalue()
+            mobile = assets / f"{name}-{hashlib.sha256(data).hexdigest()[:12]}.webp"
+            mobile.write_bytes(data)
+            return f"{name}:Math.min(screen.width,screen.height)<768?'{mobile.relative_to(out).as_posix()}':'{url}'"
+    return f"{name}:'{url}'"
 
 
 for f in ("map.js", "imagery.js"):
@@ -47,6 +60,12 @@ for f in [
     "app.js",
     "skyline.js",
     "walk.js",
+    "traffic.js",
+    "atlas-ui.js",
+    "atlas-ui.css",
+    "streets.webp",
+    "tour.js",
+    "tour.css",
     "radio.js",
     "three.min.js",
     "ridges.js",
