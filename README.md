@@ -6,13 +6,15 @@ Walk around an imaginary observation deck on the Mount Royal cross. The view use
 
 ![The cross and Place Ville Marie beacon at night](night.jpg)
 
+[Compare the old and new Hôtel-Dieu views at 6× zoom](comparison.jpg). To see this area, face northeast at 055° and tilt down about 10°.
+
 ## Open the walk
 
 Open `index.html` in a browser with WebGL 2. No build, server, or internet connection is required.
 
 - Hold **← / →** or **A / D** to walk. Drag to look around. Pinch or scroll to zoom. Double-click to reset.
 - Press **S** to sit or stand, **V** for first-person view, **L** to look down, or **N** for night.
-- Select a skyline label or the pin button to explore eleven stops. Select **Mont Royal** at the top left for an outside view of the cross.
+- Select a skyline label or the pin button to explore twelve stops. Select **Mont Royal** at the top left for an outside view of the cross.
 - Press **M** for Radio 514. Skip between two original synthesized tracks and mountain wind.
 - Press **P** to save a postcard. Select **FR** for French.
 
@@ -24,4 +26,4 @@ With Node.js, Chrome, and `playwright-core` available, run `node smoke.cjs`. The
 
 ## Credits
 
-Inspired by [Ben Vinegar’s Toronto walk](https://x.com/bentlegen/status/2133344884899602910). All rendering and audio run locally. The map data include © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). [Three.js r160](THREE-LICENSE.txt) is bundled under MIT. [DM Sans](dmsans-license.txt) and [DM Serif Display](dmserifdisplay-license.txt) are bundled under the SIL Open Font License.
+Inspired by [Ben Vinegar’s Toronto walk](https://x.com/bentlegen/status/2133344884899602910). All rendering and audio run locally. Aerial imagery and tree data © Gouvernement du Québec and Ville de Montréal. Photographs by Chicoutimi, Montrealais and Serge Melki. See [credits, licences and modifications](SOURCES.md#aerial-and-street-imagery). The map data include © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). [Three.js r160](THREE-LICENSE.txt) is bundled under MIT. [DM Sans](dmsans-license.txt) and [DM Serif Display](dmserifdisplay-license.txt) are bundled under the SIL Open Font License.

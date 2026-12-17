@@ -16,6 +16,14 @@ async function test() {
     await page.goto(pathToFileURL(join(__dirname, 'index.html')).href)
     await page.click('#start')
     await page.waitForSelector('.marker:visible')
+    await page.waitForFunction(() =>
+      [
+        facade.uniforms.facades,
+        surface.uniforms.cityMap,
+        surface.uniforms.detailMap,
+        surface.uniforms.shadeMap,
+      ].every(({ value }) => value.image?.naturalWidth > 0),
+    )
     // Independently check the stadium sightline from the mapped cross, not the UI's own yaw.
     const stadium = await page.evaluate(() => {
       const s = sites.find((site) => site.name === 'Stade olympique')

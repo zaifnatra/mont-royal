@@ -127,6 +127,17 @@ def number(t, k):
     return float(m[0]) if m else 0
 
 
+# Estimate Hôtel-Dieu eaves from the storeys visible in the reference photos.
+hospital = {
+    "Pavillon Masson": 11,
+    "Pavillon Jeanne-Mance": 27,
+    "Pavillon Le Royer": 24,
+    "Pavillon de Bullion": 26,
+    "Pavillon Olier": 20,
+    "Pavillon Vimont": 17,
+    "Maison Générale des Religieuses Hospitalières de Saint-Joseph": 13,
+}
+
 for t, points in ways():
     x, z = xy(*points[0])
     dist = math.hypot(x, z)
@@ -156,6 +167,8 @@ for t, points in ways():
             continue
         draw.polygon(pixels(p), fill=(random.randint(95, 245), 0, 0))
         h = number(t, "height") or number(t, "building:levels") * 3.25
+        if not h and 570 < x < 870 and -690 < z < -350:
+            h = hospital.get(t.get("name"))
         if not h:
             h = {
                 "apartments": 14,
@@ -165,7 +178,7 @@ for t, points in ways():
                 "hospital": 24,
                 "school": 14,
                 "house": 8,
-            }.get(t.get("building"), 10)
+            }.get(t.get("building"), 8 + (x * 17 + z * 7) % 5)
         if dist > 3200 and h < 21 and dist > 2000 + random.random() * 3000:
             continue
         if dist > 5100 and h < 40:
@@ -215,6 +228,16 @@ for t, points in ways():
         )
 for lvl, p in sorted(roads):
     draw.line(pixels(p), (0, 0, [32, 86, 162, 255][lvl]), width=[1, 2, 3, 4][lvl])
+# Sample street lighting along mapped carriageways, not alleys or paths.
+lamps = set()
+for level, path in roads:
+    if not level or len(path) < 2:
+        continue
+    line = shp.LineString(path)
+    for distance in range(10, int(line.length), 29 if level > 1 else 39):
+        pt = line.interpolate(distance)
+        if math.hypot(pt.x, pt.y) < 3300:
+            lamps.add((round(pt.x), round(pt.y)))
 # Derive the river from the DEM, add smaller inland water polygons.
 for p in water_areas():
     draw.polygon(pixels([xy(*q) for q in p]), (0, 255, 255))
@@ -233,6 +256,23 @@ for poly, h, lo in data:
     for a, b in coords:
         blocks.extend([round(a), round(b)])
 
+# Project the skyline west across a one-metre grid. Store the height
+# reached by the shadow, so each floor can test its own exposure.
+roofs = Image.new("L", (4096, 4096))
+roof_draw = ImageDraw.Draw(roofs)
+for poly, h, lo in sorted(data, key=lambda row: row[1]):
+    if h > lo:
+        roof_draw.polygon(
+            [(a + 2048, b + 2048) for a, b in poly.exterior.coords], fill=h
+        )
+shadow = np.asarray(roofs).T.copy().astype(np.float32)
+for i in range(4094, -1, -1):
+    shift = int(i % 3 == 0)
+    shadow[i, shift:] = np.maximum(
+        shadow[i, shift:], shadow[i + 1, : 4096 - shift] - 0.48
+    )
+shade = Image.fromarray(np.round(shadow.T).astype(np.uint8))
+
 steps = np.arange(-160, 161)
 grid = np.round(steps * (9 + 42 * (steps / 160) ** 2))
 x, z = np.meshgrid(grid, grid)
@@ -248,6 +288,13 @@ with open("map.js", "w") as out:
         file=out,
     )
     print("surface:'" + encode(mask) + "',", file=out)
+    print("shade:'" + encode(shade) + "',", file=out)
+    print(
+        "lamps:'"
+        + base64.b64encode(np.array(sorted(lamps), dtype="<i2")).decode()
+        + "',",
+        file=out,
+    )
     print(
         "walls:'" + base64.b64encode(np.array(blocks, dtype="<i2")).decode() + "',",
         file=out,

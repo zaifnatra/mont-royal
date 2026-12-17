@@ -358,7 +358,12 @@ $('photo').onclick = async () => {
   ctx.fillText('Montréal', size * 0.62, card.height - size * 0.68)
   ctx.font = Math.max(11, size * 0.22) + 'px Sans'
   ctx.textAlign = 'right'
-  ctx.fillText('© OpenStreetMap contributors', card.width - 12, card.height - 12)
+  ctx.fillText(
+    '© Gouvernement du Québec · Ville de Montréal (CC BY 4.0) · © OpenStreetMap contributors',
+    card.width - 12,
+    card.height - 12,
+    card.width - 24,
+  )
   const blob = await new Promise((resolve) => card.toBlob(resolve, 'image/jpeg', 0.95))
   const file = new File([blob], 'Mont-Royal.jpg', { type: 'image/jpeg' })
   const link = URL.createObjectURL(blob)
@@ -437,6 +442,8 @@ function frame() {
     )
     camera.fov = lookingDown ? 78 : (46 + mobile * 13) / zoom
   }
+  // Protect sub-metre features against depth flicker on telephoto views.
+  camera.near = eyes && zoom > 2 && pitch > -0.45 && !lookingDown && selected !== cross ? 3 : 0.19
   camera.updateProjectionMatrix()
   renderer.render(scene, camera)
   if (active) {

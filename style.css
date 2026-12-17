@@ -171,6 +171,12 @@ a:focus-visible {
   outline: 3px solid #ffd480;
   outline-offset: 3px;
 }
+#credit a {
+  display: inline;
+}
+#credit a:hover {
+  text-decoration: underline;
+}
 #credit {
   position: fixed;
   bottom: 2px;

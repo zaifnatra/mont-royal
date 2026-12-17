@@ -117,6 +117,10 @@ void main(){
  float light=max(dot(norm,normalize(vec3(-.8,.45,-.55))),0.);
  uvM=uv*vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[2].xyz));
  tint=instanceColor*(.72+.16*norm.x+.25*max(0.,norm.y))+light*vec3(.45,.243,.135);
+ if(q.x>590. && q.x<855. && q.z< -360. && q.z> -680.){
+   vec3 dir=normalize(vec3(1.,.48,-.33));
+   tint=instanceColor*(vec3(.59,.63,.72)+.26*norm.y+.075*norm.z+vec3(.66,.39,.15)*max(0.,dot(norm,dir)));
+ }
  flags=data;
  gl_Position=projectionMatrix*viewMatrix*q;
 }`,
@@ -126,12 +130,20 @@ varying vec3 tint,pos;
 void main(){
  float dist=length(pos.xz),k=flags.x;
  vec3 base=tint;
+ if(pos.x>590. && pos.x<855. && pos.z< -360. && pos.z> -680.){
+   float patchNoise=texture2D(noiseMap,(pos.xz+pos.y*.4)*.005).r;
+   base*=.78+.34*patchNoise;
+   float rib=fract(atan(pos.z+491.,pos.x-789.)*3.82);
+   if(length(pos.xz-vec2(789.,-491.))<7.2 && pos.y> -156.)base*=.84+.16*smoothstep(.02,.2,rib);
+ }
  if(k>4.5){
    vec2 grid=abs(fract(uvM*vec2(25.,12.))-.5);
    float metal=max(smoothstep(.32,.43,grid.x),smoothstep(.43,.49,grid.y));
    base*=.32+.51*mix(metal,.37,smoothstep(5.,13.,length(cameraPosition-pos)))+.065*flags.y;
  }
  vec3 bright=vec3(0.);
+ float chapel=1.-smoothstep(7.,12.,distance(pos.xz,vec2(789.,-491.)));
+ bright+=chapel*smoothstep(-171.,-159.,pos.y)*base*vec3(1.,.89,.66);
  if(k>2.5 && k<4.5)bright=base*(k>3.5?.54:1.6);
  vec3 col=mix(base,base*vec3(.19,.23,.39)+bright*.86,n);
  float fog=1.-exp(-dist*.000118);
@@ -307,6 +319,21 @@ function summitPaths() {
   texture.flipY = false
   return texture
 }
+// The two Québec orthomosaics use the same east/south coordinates as the footprints.
+const aerial = `
+ uniform sampler2D cityMap,detailMap,shadeMap;
+ float shadowAt(vec2 xz,float height){
+   float occluder=texture2D(shadeMap,.5+xz/4096.).r*255.;
+   return smoothstep(0.,3.,occluder-height)*(1.-smoothstep(1880.,2048.,max(abs(xz.x),abs(xz.y))));
+ }
+ vec4 aerialAt(vec2 xz){
+   vec2 nearUV=(xz-vec2(600.,-330.))/1536.;
+   vec2 uv=xz/4915.2;
+   float inset=1.-smoothstep(.44,.5,max(abs(nearUV.x),abs(nearUV.y)));
+   vec3 rgb=mix(texture2D(cityMap,uv+.5).rgb,texture2D(detailMap,nearUV+.5).rgb,inset);
+   return vec4(rgb*vec3(1.2,1.04,.94),1.-smoothstep(.44,.5,max(abs(uv.x),abs(uv.y))));
+ }
+`
 const surface = shader(
   `
  varying vec3 p;
@@ -314,6 +341,7 @@ const surface = shader(
  void main(){p=position;light=dot(normal,normalize(vec3(1.,.4,-.35)));gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
 `,
   `
+ ${aerial}
  uniform sampler2D streets,paths;
  varying vec3 p;
  varying float light;
@@ -327,6 +355,9 @@ const surface = shader(
  rock=mix(rock,vec3(.133,.155,.097),map.g);
  rock=mix(rock,vec3(.27,.24,.235),road);
  rock*=.64+.46*grain+.31*light;
+ vec4 photo=aerialAt(p.xz);
+ rock=mix(rock,photo.rgb*(.91+.19*light),photo.a);
+ rock*=mix(vec3(1.),vec3(.47,.55,.72),shadowAt(p.xz,0.));
  float path=texture2D(paths,.5+p.xz/128.).r;
  float grit=texture2D(noiseMap,p.xz*.12).r;
  float turf=texture2D(noiseMap,p.xz*.011).r;
@@ -338,7 +369,7 @@ const surface = shader(
  float shimmer=texture2D(noiseMap,p.xz*vec2(.001,.008)+t*.001).r;
  vec3 river=mix(vec3(.38,.47,.61),vec3(1.,.85,.69),shimmer*.67);
  vec3 day=mix(rock,river,water);
- vec3 lit=vec3(1.,.52,.18)*pow(road,.7)*(.35+grain);
+ vec3 lit=vec3(1.,.53,.24)*road*(.12+.18*grain);
  vec3 dark=mix(rock*vec3(.13,.18,.31)+lit,vec3(.037,.094,.19)*(.5+shimmer),water);
  gl_FragColor=vec4(mix(mix(day,dark,n),mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n),mix(1.-exp(-dist*.00016),1.,smoothstep(4800.,8100.,dist))),1.);
  }`,
@@ -348,26 +379,67 @@ surface.uniforms.streets = { value: loadMap(atlas.surface, 'png') }
 surface.uniforms.streets.value.flipY = false
 scene.add(new T.Mesh(terrain, surface))
 
+function streetLights() {
+  const coords = unpack(atlas.lamps)
+  const points = []
+  for (let i = 0; i < coords.length; i += 2) {
+    const x = coords[i],
+      z = coords[i + 1]
+    points.push(x, ground(x, z) + 6, z)
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(points, 3))
+  const lamp = shader(
+    `
+    varying float warmth;
+    void main(){
+      vec4 eye=viewMatrix*vec4(position,1.);
+      gl_Position=projectionMatrix*eye;
+      gl_PointSize=clamp(2100.*projectionMatrix[1][1]/max(1.,-eye.z),3.,64.);
+      warmth=fract(dot(position.xz,vec2(.043,.072)));
+    }`,
+    `
+    varying float warmth;
+    void main(){
+      float d=length(gl_PointCoord-.5);
+      vec3 color=mix(vec3(1.,.58,.19),vec3(1.,.86,.68),warmth);
+      gl_FragColor=vec4(color,n*(.9*exp(-24.*d)+.25*exp(-7.*d)));
+    }`,
+  )
+  lamp.transparent = true
+  lamp.depthWrite = false
+  lamp.blending = T.AdditiveBlending
+  return new T.Points(g, lamp)
+}
+const lampsAlongRoads = streetLights()
+scene.add(lampsAlongRoads)
+
 // Batch the footprint extrusions by bearing so only the visible sectors are submitted.
 const facade = shader(
   `
- attribute vec3 detail;
+ attribute vec4 detail;
  attribute vec3 tint;
- varying vec3 p,c,v;
+ varying vec3 p,c;
+ varying vec4 v;
  void main(){
   p=position;v=detail;c=tint;
   gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
  }`,
   `
- varying vec3 p,c,v;
+ ${aerial}
+ varying vec3 p,c;
+ varying vec4 v;
+ uniform sampler2D facades;
  void main(){
   float dist=length(p.xz);
   vec3 normal=normalize(cross(dFdx(p),dFdy(p)));
-  float sun=max(0.,dot(normal,normalize(vec3(.83,.24,-.51))));
+  float sun=max(0.,dot(normal,normalize(vec3(1.,.48,-.33))));
   float rand=fract(v.z*17.1);
   float glass=step(1.,v.z);
   float roof=step(.8,normal.y);
-  vec2 coord=v.xy/vec2(mix(3.4,2.25,glass),mix(3.15,3.88,glass));
+  float hospital=step(620.,p.x)*step(p.x,855.)*step(-660.,p.z)*step(p.z,-375.)*(1.-glass);
+  float floors=max(1.,floor(v.w/mix(3.18,3.87,hospital)+.36));
+  vec2 coord=mix(v.xy/vec2(2.25,3.88),vec2(v.x/(2.36+rand*.52+hospital*.78),v.y*floors/v.w),1.-glass);
   vec2 q=fract(coord);
   float window=step(.14,q.x)*step(.28,q.y)*(1.-roof);
   float cell=texture2D(noiseMap,(floor(coord)+floor(rand*245.)+.5)/256.).r;
@@ -383,6 +455,8 @@ const facade = shader(
   wall=mix(wall,vec3(.69,.675,.63)*(.74+.25*normal.z),marble);
   wall=mix(wall,vec3(.26,.23,.24),spine);
   vec3 reflection=mix(vec3(.095,.145,.196),vec3(.54,.62,.72),sky)*(.68+.27*normal.z)+vec3(.55,.21,.09)*sun;
+  vec3 reflectedSky=mix(vec3(.38,.49,.67),vec3(.99,.73,.54),smoothstep(.75,.96,sky));
+  reflection+=reflectedSky*sky*sky*(.61*rand+.12)*(.81-.42*normal.z);
   reflection+=.09*cell+.04*floorLight;
   reflection=mix(reflection,reflection*vec3(.53,.66,.72),style);
   reflection*=.82+.24*rand-.23*marble;
@@ -392,21 +466,94 @@ const facade = shader(
   day+=glass*.07*step(.89,q.y);
   day=mix(day,vec3(.7,.68,.64),mullion*marble*.62);
   day*=1.-.33*spine*step(.87,fract(v.y/49.));
-  float tar=texture2D(noiseMap,p.xz*.00078).r;
-  day=mix(day,vec3(.212,.218,.239)+.17*tar+.19*rand,roof);
+  // Limestone lintels, tall sash windows, balcony rails and a projecting cornice.
+  float top=v.w-v.y;
+  vec2 pane=abs(q-vec2(.5,.515));
+  float width=.15+.079*rand-.03*hospital;
+  float frame=step(pane.x,width+.042)*step(pane.y,.324);
+  float sash=step(pane.x,width)*step(pane.y,.274);
+  float sill=step(pane.x,width+.085)*step(abs(q.y-.19),.035);
+  float bar=max(step(pane.x,.012),step(abs(q.y-.61),.015));
+  vec3 stone=mix(c,vec3(.697,.635,.565),hospital);
+  float course=step(.88,fract(v.y*3.7))*(1.-smoothstep(.2,.9,fwidth(v.y)));
+  float division=fract(coord.x/3.);
+  stone*=.9+.17*texture2D(noiseMap,vec2((floor(coord.x/3.)+.5)/256.,rand)).r;
+  vec3 trim=mix(vec3(.22,.21,.21),vec3(.91,.888,.835),max(hospital,step(.52,rand)));
+  vec3 shade=mix(vec3(.072,.098,.134),vec3(.56,.58,.60),cell*cell);
+  vec3 house=mix(stone*(1.-.13*course),trim,frame);
+  house=mix(house,shade,sash*(1.-bar*.48));
+  house=mix(house,stone*.71,step(.91,rand)*(1.-hospital)*step(.64,abs(normal.x)));
+  house*=1.-.21*step(.83,q.y)*step(.83,rand);
+  house=mix(house,vec3(.87,.824,.738),sill);
+  float balcony=step(.57,rand)*(1.-hospital)*step(2.8,v.y)*step(.29,division)*step(division,.73);
+  house*=1.-balcony*.61*step(q.y,.16);
+  house=mix(house,vec3(.145,.137,.138),balcony*max(step(abs(q.y-.18),.036),step(abs(q.y-.43),.022)));
+  house*=1.-.48*step(top,.61);
+  house+=vec3(.38,.33,.285)*step(top,.21);
+  // Rectified street photos. Use unwrapped gradients so panel boundaries
+  // do not select the lowest mip level and blur different storeys together.
+  float row=floor(rand*4.);
+  if(hospital>.5){
+    row=v.w<18. ? (rand>.5?6.:7.) : (length(p.xz-vec2(700.,-540.))<42.?4.:5.);
+  }
+  float bays=row==4.?5.:row==5.?6.:row==6.?2.:3.;
+  vec2 panel=vec2(coord.x/bays,(floors-coord.y)/(row==2.?1.:2.));
+  vec2 tiles=vec2(1.,.125);
+  vec2 panelUV=(vec2(0.,row)+clamp(fract(panel),.016,.984))*tiles;
+  vec3 masonry=textureGrad(facades,panelUV,dFdx(panel)*tiles,dFdy(panel)*tiles).rgb;
+  masonry*=mix(vec3(.54)+.64*c,vec3(1.13,1.09,1.01),hospital);
+  masonry*=.88+.23*cell;
+  float coverage=max(hospital,step(rand,.84))*smoothstep(.1,.48,top);
+  house=mix(house,masonry,coverage*(.73+.15*hospital));
+  house*=vec3(.665,.689,.74)+.17*hospital-.12*normal.z-.065*normal.x+vec3(.77,.44,.17)*sun;
+  house*=1.-.27*step(top,1.)*(1.-smoothstep(.6,1.,top));
+  // Apartment balconies and pale spandrels break up the glass towers.
+  float apartment=glass*(1.-marble)*step(.59,rand);
+  float lip=step(.88,q.y);
+  vec3 slab=mix(c*.17,c*(.7+.24*normal.z),lip+step(q.x,.09)*(1.-lip));
+  slab+=reflection*.45*step(.22,q.y)*(1.-lip);
+  slab*=1.-.58*step(.73,q.y)*(1.-lip);
+  day=mix(house,mix(day,slab,apartment),glass);
+  window=mix(sash*(1.-roof),window,glass);
+  vec4 photo=aerialAt(p.xz);
+  vec3 tar=vec3(.225,.224,.233)+.225*rand;
+  vec3 rooftop=mix(tar,photo.rgb,photo.a*(.87-.64*glass));
+  day=mix(day,rooftop,roof);
+  vec2 samplePoint=p.xz+normal.xz*1.32;
+  float shadeLevel=shadowAt(samplePoint,v.y);
+  day*=mix(vec3(1.08,1.025,.98),vec3(.55,.61,.79),shadeLevel);
+  ao=mix(.71+.29*smoothstep(0.,v.w,v.y),ao,glass);
   float room=smoothstep(.64,.92,.7*cell+.3*floorLight)*window;
   vec3 light=mix(vec3(1.,.63,.28),vec3(.69,.89,1.),step(.7,rand));
   vec3 dark=wall*vec3(.12,.17,.3)+room*light;
   dark+=glass*vec3(.035,.045,.081)*sky;
+  dark+=hospital*house*vec3(.34,.23,.135)*smoothstep(.3,.95,v.y/v.w);
   dark+=marble*mullion*vec3(.65,.41,.19)*sky;
   dark+=glass*step(.96,q.y)*band*mix(vec3(.08,.25,.55),vec3(.86,.43,.19),style);
   vec3 col=mix(day*ao,dark,n);
   vec3 fog=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
-  gl_FragColor=vec4(mix(col,fog,mix(1.-exp(-dist*.000125),1.,smoothstep(4500.,8100.,dist))),1.);
+  gl_FragColor=vec4(mix(col,fog,mix(1.-exp(-dist*.000156),1.,smoothstep(3650.,6800.,dist))),1.);
  }`,
 )
 facade.side = T.DoubleSide
-const streetTrees = []
+for (const [key, bytes] of [
+  ['cityMap', imagery.city],
+  ['detailMap', imagery.close],
+]) {
+  const texture = loadMap(bytes, 'jpeg')
+  texture.flipY = false
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+  surface.uniforms[key] = facade.uniforms[key] = { value: texture }
+}
+facade.uniforms.facades = { value: loadMap(imagery.facades, 'jpeg') }
+facade.uniforms.facades.value.flipY = false
+facade.uniforms.facades.value.anisotropy = 4
+const shadeMap = loadMap(atlas.shade, 'png')
+shadeMap.flipY = false
+shadeMap.generateMipmaps = false
+shadeMap.minFilter = T.LinearFilter
+surface.uniforms.shadeMap = facade.uniforms.shadeMap = { value: shadeMap }
+const streetTrees = unpack(imagery.trees)
 function buildCity() {
   const sectors = Array.from({ length: 48 }, () => ({ xyz: [], detail: [], colors: [], idx: [] }))
   const records = unpack(atlas.walls)
@@ -437,15 +584,9 @@ function buildCity() {
     const pvm = h > 160 && Math.hypot(x - 1506, z - 806) < 20
     const victoria = h > 150 && Math.hypot(x - 2040, z - 908) < 25
     const kind = (victoria ? 3 : pvm ? 2 : high ? 1 : 0) + rand()
-    if (h < 22 && rand() < 0.72) {
-      const a = ring[0],
-        b = ring[1]
-      streetTrees.push([a.x + (a.x - x) * 0.32, a.y + (a.y - z) * 0.32])
-      if (h > 8 && Math.hypot(x, z) < 1750) part(cube, x, top + 1, z, 3.2, 2, 3.6, 0x726964, 0, -0.59)
-    }
     function vertex(a, height, u) {
       batch.xyz.push(a.x, height, a.y)
-      batch.detail.push(u, height - y, kind)
+      batch.detail.push(u, height - y, kind, h)
       batch.colors.push(color >> 16, (color >> 8) & 255, color & 255)
     }
     const first = batch.xyz.length / 3
@@ -462,13 +603,17 @@ function buildCity() {
     }
     for (const [a, b, c] of T.ShapeUtils.triangulateShape(ring, []))
       batch.idx.push(first + 4 * a, first + 4 * b, first + 4 * c)
-    if (h > 30 && base === 0 && h < 145) part(cube, x, top + 1.5, z, 8, 3, 11, 0x726b69, 0, -0.59)
+    if (h > 41 && base === 0 && h < 145 && kind % 1 < 0.6) {
+      const w = 5 + rand() * 9
+      part(cube, x, top + 1.1, z, w, 2.2, w * 0.84, 0x484649, 0, -0.59)
+      part(cube, x, top + 2.35, z, w + 0.3, 0.3, w * 0.84 + 0.3, 0x878587, 0, -0.59)
+    }
   }
   for (const b of sectors) {
     if (!b.idx.length) continue
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(b.xyz, 3))
-    g.setAttribute('detail', new T.Float32BufferAttribute(b.detail, 3))
+    g.setAttribute('detail', new T.Float32BufferAttribute(b.detail, 4))
     g.setAttribute('tint', new T.Uint8BufferAttribute(b.colors, 3, true))
     g.setIndex(b.idx)
     scene.add(new T.Mesh(g, facade))
@@ -480,6 +625,137 @@ const sites = []
 function site(name, x, y, z, description, fr) {
   sites.push({ name, point: new T.Vector3(x, y, z), angle: Math.atan2(x, -z), description, fr })
 }
+// Hôtel-Dieu: fitted to the hospital wings, not a generic downtown tower.
+function hotelDieu() {
+  const copper = 0x8eb6a5,
+    stone = 0xb4a492,
+    slate = 0x394145
+  const drum = new T.CylinderGeometry(0.5, 0.5, 1, 32)
+  const cap = new T.SphereGeometry(0.5, 32, 16, 0, tau, 0, pi / 2)
+  const x = 789,
+    z = -491,
+    y = ground(x, z)
+  const tier = (dy, d, h, color) => part(drum, x, y + dy, z, d, h, d, color)
+  tier(24, 13, 13, stone)
+  for (const dy of [22, 24, 30, 31]) tier(dy, 14, 0.4, slate)
+  for (let i = 0; i < 16; i++) {
+    const a = (tau * i) / 16
+    part(cube, x + Math.sin(a) * 6.57, y + 27, z + Math.cos(a) * 6.57, 1.1, 3.7, 0.42, slate, 0, a)
+  }
+  part(cap, x, y + 31, z, 14, 17, 14, copper)
+  tier(41, 2.5, 4, slate)
+  part(cap, x, y + 43, z, 3.2, 3.6, 3.2, copper)
+  part(cube, x, y + 45.5, z, 0.18, 3, 0.18, stone)
+  part(cube, x, y + 46, z, 0.18, 0.18, 1.6, stone)
+  const shape = new T.Shape()
+  shape.moveTo(-0.5, 0)
+  shape.lineTo(0, 1)
+  shape.lineTo(0.5, 0)
+  const gable = new T.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5)
+  function wing(ax, az, bx, bz, w, eaves, color) {
+    const angle = Math.atan2(bx - ax, bz - az),
+      length = Math.hypot(bx - ax, bz - az)
+    const height = y + eaves - 0.3
+    part(cube, (ax + bx) / 2, height, (az + bz) / 2, w + 0.35, 0.68, length + 0.25, slate, 0, angle)
+    part(gable, (ax + bx) / 2, height + 0.3, (az + bz) / 2, w, 5, length, color, 0, angle)
+    bar([ax, height + 5.3, az], [bx, height + 5.3, bz], 0.32, slate)
+    for (let j = 3; j < length - 2; j += 4.5) {
+      for (const sign of [-1, 1]) {
+        const u = ax + j * Math.sin(angle) + sign * (w / 2 - 1.65) * Math.cos(angle)
+        const v = az + j * Math.cos(angle) - sign * (w / 2 - 1.65) * Math.sin(angle)
+        part(cube, u, height + 1.25, v, 1.55, 2.5, 1.6, stone, 0, angle)
+        part(
+          cube,
+          u + 0.86 * sign * Math.cos(angle),
+          height + 1.52,
+          v - 0.86 * sign * Math.sin(angle),
+          1,
+          1.5,
+          0.16,
+          slate,
+          0,
+          angle,
+        )
+        part(gable, u, height + 2.5, v, 2, 0.75, 2, color, 0, angle)
+      }
+    }
+  }
+  wing(721, -453, 793, -406, 17, 13, copper)
+  wing(786, -490, 757, -439, 15, 13, slate)
+  wing(789, -490, 821, -470, 16, 14, copper)
+  wing(787, -385, 807, -419, 17, 13, copper)
+  wing(789, -490, 825, -543, 14, 17, slate)
+  wing(789, -487, 749, -513, 16, 20, slate)
+  // Penthouse, parapet and mechanical volumes above the hospital wards.
+  for (const [rx, rz, h, w, d] of [
+    [686, -618, 27, 29, 10],
+    [709, -634, 27, 9, 25],
+    [762, -588, 26, 10, 47],
+    [628, -600, 11, 24, 7],
+  ]) {
+    const level = ground(rx, rz) + h
+    part(cube, rx, level + 0.65, rz, w, 3.7, d, stone, 0, -0.566)
+    for (let j = 1; j < w; j += 2.8) {
+      const u = (j - w / 2) * 0.844 - d * 0.273
+      const v = (j - w / 2) * 0.536 + d * 0.432
+      part(cube, rx + u, level + 1.24, rz + v, 1.5, 1.67, 0.35, slate, 0, -0.566)
+    }
+    part(cube, rx, level + 2.65, rz, w + 0.8, 0.55, d + 0.8, copper, 0, -0.566)
+    for (let i = 0; i < 3; i++)
+      part(cube, rx + i * 2.4, level + 3.6, rz + i * 1.5, 1.8, 1.5, 2, slate, 0, -0.566)
+  }
+  // Curved balconies on the garden side of Le Royer.
+  const b = ground(700, -539)
+  part(cube, 700, b + 23.4, -541, 75, 1.6, 15, slate, 0, -0.565)
+  part(cube, 700, b + 24, -541, 77, 1, 16, slate, 0, -0.565)
+  part(cube, 700, b + 24.7, -541, 76, 0.45, 15, 0x74797b, 0, -0.565)
+  part(drum, 698, b + 12, -535, 11, 24, 11, 0x252932)
+  for (let i = 0; i < 12; i++) {
+    const a = (tau * i) / 12
+    part(cube, 698 + Math.sin(a) * 5.45, b + 12, -535 + Math.cos(a) * 5.45, 0.2, 24, 0.22, stone)
+  }
+  for (let i = 1; i <= 6; i++) part(drum, 698, b + 4 * i, -535, 12, 0.46, 12, stone)
+  part(cap, 698, b + 24, -535, 12, 4, 12, copper)
+  // The convent garden is enclosed by a stone wall along Parc and Pins.
+  const perimeter = [
+    [584, -589],
+    [660, -541],
+    [632, -488],
+    [784, -391],
+    [811, -431],
+  ]
+  for (let i = 1; i < perimeter.length; i++) {
+    const [ax, az] = perimeter[i - 1],
+      [bx, bz] = perimeter[i]
+    const length = Math.hypot(bx - ax, bz - az),
+      steps = Math.ceil(length / 5)
+    for (let k = 0; k < steps; k++) {
+      const x = ax + ((bx - ax) * (k + 0.5)) / steps,
+        z = az + ((bz - az) * (k + 0.5)) / steps
+      part(
+        cube,
+        x,
+        ground(x, z) + 0.86,
+        z,
+        0.6,
+        3.1,
+        length / steps + 0.06,
+        stone,
+        0,
+        Math.atan2(bx - ax, bz - az),
+      )
+    }
+  }
+}
+hotelDieu()
+site(
+  'Hôtel-Dieu de Montréal',
+  789,
+  ground(789, -491) + 32,
+  -491,
+  'Look for the green dome above the hospital gardens. Montréal’s first hospital moved here from Old Montréal in 1861.',
+  'Repérez le dôme vert au-dessus des jardins. Le premier hôpital de Montréal a quitté le Vieux-Montréal pour ce site en 1861.',
+)
 const pvm = ground(1506, 806) + 188
 part(cube, 1506, pvm + 2, 806, 6, 4, 6, 0xffe2b4, 3)
 const roof = ground(1687, 1179) + 163
@@ -643,7 +919,9 @@ const foliage = shader(
   float edge=.38+.5*(a-.5)-length(u*vec2(1.09,.95));
   if(edge<0.)discard;
   float sunlight=smoothstep(.38,.91,a+u.y*.54-u.x*.39);
-  float canopy=.62+.36*leaf(p.xz*.028);
+  float canopy=.54+.39*leaf(p.xz*.028);
+  canopy*=.63+.43*smoothstep(-.22,.16,u.y+.5*a-.21);
+  canopy*=.84+.33*leaf(xy*28.);
   vec3 day=c*(.28+.59*a+sunlight*.63)*canopy+sunlight*vec3(.124,.057,.018);
   day+=vec3(.025,.035,.061);
   vec3 dark=day*vec3(.11,.16,.28);
@@ -653,21 +931,26 @@ const foliage = shader(
 foliage.side = T.DoubleSide
 function trees() {
   const geo = new T.PlaneGeometry(1, 1),
-    count = 23500 + streetTrees.length
+    count = 23500 + streetTrees.length / 3
   const crowns = new T.InstancedMesh(geo, foliage, count)
   const shades = new T.InstancedBufferAttribute(new Float32Array(count * 3), 3)
   for (let i = 0; i < count; i++) {
     const a = rand() * tau,
       r = 18 + Math.sqrt(rand()) * (i < 2200 ? 144 : 682)
-    const [x, z] = i < 23500 ? [Math.sin(a) * r, -Math.cos(a) * r] : streetTrees[i - 23500]
+    const j = (i - 23500) * 3
+    const x = j < 0 ? Math.sin(a) * r : streetTrees[j]
+    const z = j < 0 ? -Math.cos(a) * r : streetTrees[j + 1]
     const y = ground(x, z)
-    const size = i < 23500 ? 8 + rand() * 10 : 9 + rand() * 9
+    const size =
+      i < 23500 ? 8 + rand() * 10 : 5 + Math.sqrt(Math.max(0, streetTrees[j + 2])) * 1.31 + rand() * 2
     const color = new T.Color(
-      pick([0x51512c, 0x313b24, 0x444928, 0x222f24, 0x82602e, 0x894525, 0x6e311c, 0x50592b, 0x2e412c]),
+      pick([0x51512c, 0x313b24, 0x444928, 0x222f24, 0x806337, 0x7a452b, 0x443921, 0x50592b, 0x2e412c]),
     ).convertLinearToSRGB()
     shades.setXYZ(i, color.r + rand() * 0.04, color.g + rand() * 0.06, color.b)
-    matrix.makeScale(size, size, size).setPosition(x, y + size * 0.48, z)
+    matrix.makeScale(size, size, size).setPosition(x, y + size * 0.42, z)
     crowns.setMatrixAt(i, matrix)
+    if (j >= 0 && Math.hypot(x, z) < 1500)
+      part(cube, x, y + size * 0.15, z, 0.32, size * 0.36, 0.32, 0x382b28)
   }
   geo.setAttribute('treeColor', shades)
   scene.add(crowns)
@@ -723,6 +1006,7 @@ for (let i = 0; i < 3; i++) {
   sparks.push(particles)
 }
 function lights(t) {
+  lampsAlongRoads.visible = night.value > 0.01
   beams.rotation.y = t * 0.23
   sparks.forEach((s, i) => {
     const phase = (t * 0.21 + i * 0.31) % 1
