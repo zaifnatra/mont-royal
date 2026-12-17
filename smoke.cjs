@@ -13,7 +13,21 @@ async function test() {
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text())
     })
-    await page.goto(pathToFileURL(join(__dirname, 'index.html')).href)
+    // Keep the controls test offline. Spotify playback belongs to its own player.
+    await page.route('https://open.spotify.com/**', (route) =>
+      route.fulfill({ body: '', contentType: 'text/html' }),
+    )
+    await page.goto(process.env.WALK_URL || pathToFileURL(join(__dirname, 'index.html')).href)
+    assert.equal(await page.evaluate(() => typeof THREE), 'undefined')
+    await page.click('#gallery')
+    const photo = await page.getAttribute('#album img', 'src')
+    await page.keyboard.press('ArrowRight')
+    assert.notEqual(await page.getAttribute('#album img', 'src'), photo)
+    await page.keyboard.press('Escape')
+    await page.click('#sound')
+    assert.match(await page.getAttribute('#embed iframe', 'title'), /Leonard Cohen/)
+    await page.click('#stop')
+    assert.equal(await page.locator('#embed iframe').count(), 0)
     await page.click('#start')
     await page.waitForSelector('.marker:visible')
     await page.waitForFunction(() =>
@@ -25,6 +39,10 @@ async function test() {
         surface.uniforms.shadeMap,
       ].every(({ value }) => value.image?.naturalWidth > 0),
     )
+    await page.keyboard.press('h')
+    assert.equal(await page.isVisible('main'), false)
+    await page.click('#restore')
+    assert.equal(await page.isVisible('main'), true)
     // Cast from each camera to the stop, allowing the target's own facade.
     const blocked = await page.evaluate(() => {
       const solid = scene.children.filter((m) => m.material === facade || m.material === surface)

@@ -27,8 +27,17 @@ function shader(vertexShader, fragmentShader) {
     fragmentShader: 'uniform float t,n; uniform sampler2D noiseMap;\n' + fragmentShader,
   })
 }
+const textures = []
 function loadMap(bytes, type) {
-  const tex = new T.TextureLoader().load('data:image/' + type + ';base64,' + bytes)
+  const tex = new T.Texture()
+  const img = new Image()
+  img.src = bytes.startsWith('assets/') ? bytes : 'data:image/' + type + ';base64,' + bytes
+  textures.push(
+    img.decode().then(() => {
+      tex.image = img
+      tex.needsUpdate = true
+    }),
+  )
   tex.wrapS = T.RepeatWrapping
   return tex
 }
@@ -61,8 +70,17 @@ const sky = new T.Mesh(
  dark+=smoothstep(.976,1.,star)*(1.-smoothstep(.0,.28,length(fract(st)-.5)))*(.68+.32*sin(t*2.+st.x))*smoothstep(.035,.21,y);
  float moon=length(d-normalize(vec3(.99,.101,.192)));
  dark+=.26*exp(-moon*23.)+1.-smoothstep(.011,.0116,moon);
+ // Blue hour: a narrow coral afterglow below a cobalt sky.
+ float dusk=smoothstep(.05,.58,n)*(1.-smoothstep(.58,.95,n));
+ vec3 twilight=mix(vec3(.98,.44,.24),vec3(.46,.34,.56),smoothstep(.0,.095,y));
+ twilight=mix(twilight,vec3(.046,.119,.301),smoothstep(.05,.22,y));
+ twilight+=.42*(sky-vec3(.55,.51,.58))+.16*glow;
+ twilight+=vec3(.30,.115,.019)*exp(-sun*14.);
  vec3 haze=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
- gl_FragColor=vec4(mix(haze,mix(day,dark,n),smoothstep(-.019,.012,d.y)),1.);
+ vec3 dome=mix(mix(day,dark,n),twilight,dusk);
+ dome+=vec3(.96,.71,.32)*exp(-sun*56.)*dusk;
+ dome=mix(dome,vec3(1.,.96,.86),(1.-smoothstep(.007,.008,sun))*(1.-smoothstep(.4,.7,n)));
+ gl_FragColor=vec4(mix(haze,dome,smoothstep(-.019,.012,d.y)),1.);
  }`,
   ),
 )
@@ -386,10 +404,13 @@ const surface = shader(
  vec3 suburbs=mix(vec3(.34,.32,.23),vec3(.16,.19,.11),cover.g);
  suburbs=mix(suburbs,vec3(.53,.45,.39),smoothstep(.03,.4,cover.r));
  rock=mix(rock,suburbs*(.36+.55*grain+.5*lots),regional);
+ float streak=abs(p.z/max(abs(p.x),1.)-.103);
+ float glitter=smoothstep(.46,.91,shimmer)*exp(-streak*12.)*step(0.,p.x);
+ river+=glitter*vec3(.61,.33,.12);
  vec3 day=mix(rock,river,water);
  vec3 lit=vec3(1.,.53,.24)*road*(.12+.18*grain);
  lit=mix(lit,vec3(1.,.64,.26)*cover.r*(.45+1.7*pow(lots,4.)),regional);
- vec3 dark=mix(rock*vec3(.13,.18,.31)+lit,vec3(.037,.094,.19)*(.5+shimmer),water);
+ vec3 dark=mix(rock*vec3(.13,.18,.31)+lit,vec3(.037,.094,.19)*(.5+shimmer)+glitter*.22,water);
  gl_FragColor=vec4(mix(mix(day,dark,n),mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n),mix(1.-exp(-dist*.000089),1.,smoothstep(17200.,23800.,dist))),1.);
  }`,
 )
@@ -444,7 +465,7 @@ function streetLights() {
     void main(){
       float d=length(gl_PointCoord-.5);
       vec3 color=mix(vec3(1.,.58,.19),vec3(1.,.86,.68),warmth);
-      gl_FragColor=vec4(color,n*(.9*exp(-24.*d)+.25*exp(-7.*d)));
+      gl_FragColor=vec4(color,smoothstep(.12,.71,n)*(.99*exp(-24.*d)+.34*exp(-7.*d)));
     }`,
   )
   lamp.transparent = true
@@ -499,7 +520,15 @@ const facade = shader(
   vec3 reflection=mix(vec3(.095,.145,.196),vec3(.54,.62,.72),sky)*(.68+.27*normal.z)+vec3(.55,.21,.09)*sun;
   vec3 reflectedSky=mix(vec3(.38,.49,.67),vec3(.99,.73,.54),smoothstep(.75,.96,sky));
   reflection+=reflectedSky*sky*sky*(.61*rand+.12)*(.81-.42*normal.z);
-  reflection+=.09*cell+.04*floorLight;
+  vec3 ray=reflect(normalize(p-cameraPosition),normal);
+  float panesAcross=texture2D(noiseMap,vec2((floor(coord.x)+.5)/256.,rand)).r;
+  float skylineEdge=texture2D(noiseMap,vec2(floor(ray.z*35.)/256.,rand)).r;
+  float reflectedTower=1.-smoothstep(-.02,.004,ray.y+.12-.155*skylineEdge);
+  reflection*=1.-.49*reflectedTower;
+  reflection+=.064*cell+.025*floorLight+.062*panesAcross;
+  float shine=pow(max(0.,dot(ray,normalize(vec3(.995,.042,.103)))),96.);
+  reflection+=vec3(1.,.57,.21)*shine*(.23+.53*panesAcross);
+  reflection+=vec3(.061,.052,.037)*smoothstep(.7,.96,sky)*step(.6,panesAcross);
   reflection=mix(reflection,reflection*vec3(.53,.66,.72),style);
   reflection*=.82+.24*rand-.23*marble;
   float band=step(.94,fract(v.y/38.));
@@ -599,15 +628,23 @@ const facade = shader(
   float shadeLevel=shadowAt(samplePoint,v.y);
   day*=mix(vec3(1.08,1.025,.98),vec3(.55,.61,.79),shadeLevel);
   ao=mix(.71+.29*smoothstep(0.,v.w,v.y),ao,glass);
-  float room=smoothstep(.64,.92,.7*cell+.3*floorLight)*window;
+  float office=step(.78, floorLight)*glass;
+  float room=smoothstep(.61,.94,.64*cell+.36*floorLight+.17*office)*window;
+  float edge=step(top,1.3)*step(86.,v.w)*glass*(1.-roof);
+  float blue=smoothstep(.1,.58,n)*(1.-smoothstep(.58,1.,n));
   vec3 light=mix(vec3(1.,.63,.28),vec3(.69,.89,1.),step(.7,rand));
   vec3 dark=wall*vec3(.12,.17,.3)+room*light;
   dark+=glass*vec3(.035,.045,.081)*sky;
   dark+=hospital*house*vec3(.34,.23,.135)*smoothstep(.3,.95,v.y/v.w);
   dark+=marble*mullion*vec3(.65,.41,.19)*sky;
   dark+=glass*step(.96,q.y)*band*mix(vec3(.08,.25,.55),vec3(.86,.43,.19),style);
+  dark+=edge*mix(vec3(.35,.58,.8),vec3(.99,.65,.24),style)*step(.4,rand);
+  dark+=vec3(.079,.055,.021)*room*office;
   vec3 col=mix(day*ao,dark,n);
+  col+=blue*(day*ao*vec3(-.19,-.08,.19)+room*light*.55);
+  col+=glass*window*blue*sky*mix(vec3(.11,.09,.19),vec3(.35,.143,.066),shine);
   vec3 fog=mix(vec3(.91,.68,.598),vec3(.165,.15,.26),n);
+  fog+=blue*vec3(.038,-.036,.075);
   gl_FragColor=vec4(mix(col,fog,mix(1.-exp(-dist*.000089),1.,smoothstep(17200.,23800.,dist))),1.);
  }`,
 )
@@ -1686,12 +1723,17 @@ beams.position.set(1506, pvm + 4, 806)
 scene.add(beams)
 const beamMaterial = shader(
   `
- varying vec2 v;
- void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
+ varying float edge,falloff;
+ void main(){
+   vec4 eye=modelViewMatrix*vec4(position,1.);
+   edge=abs(dot(normalize(eye.xyz),normalize(normalMatrix*normal)));
+   falloff=1.-uv.y;
+   gl_Position=projectionMatrix*eye;
+ }
 `,
   `
- varying vec2 v;
- void main(){gl_FragColor=vec4(.75,.86,1.,n*pow(1.-v.y,2.)*.28);}
+ varying float edge,falloff;
+ void main(){gl_FragColor=vec4(.75,.86,1.,smoothstep(.38,.94,n)*pow(falloff,2.)*.42*smoothstep(.0,.71,edge));}
 `,
 )
 beamMaterial.transparent = true

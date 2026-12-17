@@ -4,11 +4,26 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#182238" />
-    <title>Montréal · Mont Royal</title>
+    <title>Montréal from Mont Royal · A 360° walk</title>
+    <meta
+      name="description"
+      content="Step onto a suspended walkway above Montréal. Explore 45 places, from Mile End at sunrise to the Old Port after dark."
+    />
+    <meta property="og:title" content="Montréal from Mont Royal" />
+    <meta property="og:description" content="A 360° walk above the city, with a Montréal soundtrack." />
+    <meta property="og:image" content="https://mont-royal-514.vercel.app/photos/cross.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23131925' width='32' height='32' rx='8'/%3E%3Cpath fill='none' stroke='%23ff633c' stroke-width='2.5' d='M4 25l9-13 5 7 3-4 7 10M13 4v8M9 8h8'/%3E%3C/svg%3E"
+    />
     <link rel="stylesheet" href="style.css" />
-    <script src="three.min.js"></script>
   </head>
   <body>
+    <picture id="cover">
+      <source media="(max-aspect-ratio: 4/5)" srcset="photos/portrait.jpg" />
+      <img fetchpriority="high" src="photos/cross.jpg" alt="Mont Royal cross above Montréal at blue hour" />
+    </picture>
     <div id="credit">
       <a href="SOURCES.md" target="_blank" rel="noopener">© Québec · Montréal · NRCan · ESA WorldCover</a> /
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
@@ -25,24 +40,44 @@
       </button>
       <nav>
         <button id="lang">FR</button>
-        <button id="dusk" data-icon="moon" aria-label="Night"></button>
-        <button id="sound" data-icon="mute" aria-label="Sound"></button>
+        <button id="gallery" data-icon="gallery" aria-label="Gallery"></button>
+        <button id="dusk" hidden data-icon="moon" aria-label="Night"></button>
+        <button id="sound" data-icon="music" aria-label="Radio 514"></button>
         <button id="full" data-icon="expand" aria-label="Full screen"></button>
       </nav>
     </header>
     <div id="intro">
-      <div class="eyebrow">Mont Royal · Québec</div>
+      <div class="eyebrow" data-fr="Depuis le mont Royal">From Mont Royal</div>
       <h1>Montréal</h1>
       <div class="row">
         <button id="start" class="primary">
           <span data-fr="En balade">Start walk</span><i data-icon="arrow"></i>
         </button>
         <div class="stat"><i data-icon="height"></i>244 m</div>
-        <div class="stat"><i data-icon="wind"></i>18 km/h</div>
+        <div class="stat"><i data-icon="pin"></i><span data-fr="45 lieux">45 places</span></div>
       </div>
     </div>
+    <div id="roll" aria-label="Photos"></div>
+    <dialog id="album">
+      <img alt="" />
+      <div class="row">
+        <button id="older" data-icon="left" aria-label="Previous photo"></button>
+        <button id="newer" data-icon="right" aria-label="Next photo"></button>
+        <span id="caption" aria-live="polite"></span>
+        <button id="dismiss" data-icon="close" aria-label="Close"></button>
+      </div>
+    </dialog>
+    <section id="player" class="glass" hidden>
+      <div class="row">
+        <small>RADIO 514</small><button id="stop" data-icon="close" aria-label="Stop"></button>
+      </div>
+      <select id="tracks" aria-label="Radio 514"></select>
+      <div id="embed"></div>
+      <a id="listen" target="_blank" rel="noopener" data-fr="Ouvrir dans Spotify ↗">Open in Spotify ↗</a>
+    </section>
     <main hidden>
       <div id="compass"></div>
+      <button id="clean" data-icon="clean" aria-label="Hide controls"></button>
       <label id="flight" class="glass row">
         <span data-fr="Vol">Fly</span>
         <input id="altitude" type="range" min="0" max="800" value="0" step="5" />
@@ -70,7 +105,7 @@
         <div id="radio" class="glass">
           <button id="play" data-icon="play" aria-label="Radio"></button>
           <div>
-            <small>RADIO 514</small>
+            <small id="artist">RADIO 514</small>
             <div id="tune"></div>
           </div>
           <button id="skip" data-icon="skip" aria-label="Next station"></button>
@@ -89,6 +124,7 @@
         </div>
       </footer>
     </main>
+    <button hidden id="restore" data-icon="clean" aria-label="Show controls"></button>
     <dialog id="postcard">
       <img alt="Montréal" />
       <div class="row">
@@ -103,16 +139,7 @@
       3D requires WebGL. Enable hardware acceleration in your browser and reload.
     </div>
     <noscript>Enable JavaScript to walk above Montréal.</noscript>
-    <script>
-      if (!document.createElement('canvas').getContext('webgl2'))
-        document.getElementById('error').hidden = false
-    </script>
-    <script src="ridges.js"></script>
-    <script src="map.js"></script>
-    <script src="imagery.js"></script>
-    <script src="skyline.js"></script>
-    <script src="walk.js"></script>
     <script src="radio.js"></script>
-    <script src="app.js"></script>
+    <script src="lobby.js"></script>
   </body>
 </html>

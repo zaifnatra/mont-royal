@@ -186,6 +186,183 @@ a:focus-visible {
   text-shadow: 0 1px 3px #000;
   z-index: 5;
 }
+
+#cover,
+#cover img {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#roll {
+  position: fixed;
+  right: var(--space);
+  bottom: 8.4vh;
+  display: flex;
+  gap: 10px;
+}
+#roll button {
+  width: min(7vw, 112px);
+  height: min(5vw, 76px);
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid #fffa;
+  box-shadow: 0 6px 24px #0005;
+}
+#roll button:hover {
+  transform: translateY(-6px);
+}
+#roll img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#start:disabled {
+  cursor: progress;
+  animation: load 1s ease-in-out infinite alternate;
+}
+@keyframes load {
+  to {
+    background: #c64125;
+  }
+}
+#album {
+  width: min(94vw, 145vh);
+  color: white;
+}
+#album img {
+  width: 100%;
+  max-width: 100%;
+  object-fit: contain;
+}
+#caption {
+  margin: auto;
+  font-size: clamp(12px, 1.5vw, 18px);
+}
+#album button {
+  flex-shrink: 0;
+}
+#player {
+  position: fixed;
+  top: max(88px, calc(env(safe-area-inset-top) + 62px));
+  right: var(--space);
+  width: min(352px, calc(100vw - 32px));
+  padding: 10px 16px 13px;
+  z-index: 6;
+  border-radius: 22px;
+  background: #101826eb;
+}
+#player .row {
+  justify-content: space-between;
+}
+#player small {
+  letter-spacing: 0.24em;
+  font-size: 11px;
+}
+#player button {
+  width: 32px;
+  height: 32px;
+}
+#player select {
+  width: 100%;
+  padding: 10px 0;
+  margin-bottom: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  color: white;
+  background: #101826;
+  border: 0;
+}
+#player iframe {
+  width: 100%;
+  height: 82px;
+  border: 0;
+  border-radius: 13px;
+  display: block;
+}
+#listen {
+  font-size: 12px;
+  margin-top: 10px;
+  color: #dbe2f1;
+}
+#radio div {
+  max-width: 12vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#clean,
+#restore {
+  position: fixed;
+  right: var(--space);
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0.75;
+}
+#restore {
+  opacity: 0.22;
+}
+#restore:hover {
+  opacity: 1;
+}
+.clean header,
+.clean main,
+.clean #veil {
+  visibility: hidden;
+}
+#dusk {
+  position: relative;
+}
+#error {
+  background: #131925ee;
+  z-index: 10;
+}
+@media (max-width: 960px) {
+  #roll {
+    display: none;
+  }
+  #player {
+    top: max(70px, calc(env(safe-area-inset-top) + 56px));
+  }
+}
+@media (max-width: 450px) {
+  #credit {
+    font-size: 8px;
+  }
+  .brand {
+    font-size: 10px;
+    gap: 3px;
+    letter-spacing: 0.06em;
+  }
+  nav {
+    gap: 3px;
+  }
+  nav button {
+    width: 36px;
+    height: 36px;
+  }
+  #album .row {
+    gap: 4px;
+  }
+  #album button {
+    height: 34px;
+    width: 34px;
+  }
+}
+@media (max-width: 380px) {
+  .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #start:disabled {
+    animation: none;
+  }
+}
+
 #intro {
   position: fixed;
   left: calc(var(--space) + 1vw);
